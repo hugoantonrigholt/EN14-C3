@@ -29,35 +29,37 @@
             </div>
 
             <nav class="stack">
-                <a href="/"><img class="icon" src="~/images/icons/home.svg" alt=""> <span
-                    class="nav-text">Home</span></a>
-                    <a href="/Scan"><img class="icon" src="~/images/icons/scan.svg" alt=""> <span
-                        class="nav-text">Scan</span></a>
-                        <a href="/Label"><img class="icon" src="~/images/icons/label.svg" alt=""> <span
-                            class="nav-text">Label</span></a>
-                            <a href="/Train"><img class="icon" src="~/images/icons/train.svg" alt=""> <span
-                                class="nav-text">Train</span></a>
-                                <a href="/Measure"><img class="icon" src="~/images/icons/measure.svg" alt=""> <span
-                                    class="nav-text">Measure</span></a>
-                                </nav>
+                <a href="/"><img class="icon" src="~/images/icons/home.svg" alt=""> <span class="nav-text">Home</span></a>
+                <a href="/Scan"><img class="icon" src="~/images/icons/scan.svg" alt=""> <span class="nav-text">Scan</span></a>
+                <a href="/Label"><img class="icon" src="~/images/icons/label.svg" alt=""> <span class="nav-text">Label</span></a>
+                <a href="/Train"><img class="icon" src="~/images/icons/train.svg" alt=""> <span class="nav-text">Train</span></a>
+                <a href="/Measure"><img class="icon" src="~/images/icons/measure.svg" alt=""> <span class="nav-text">Measure</span></a>
+            </nav>
 
-<<<<<<< Updated upstream
-            <a href="/Account/SignIn">Sign in</a>
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                @* signing out has to be a POST form, a plain link cannot do it *@
+                <form method="post" asp-controller="Account" asp-action="Logout">
+                    <button type="submit" class="button">
+                        <img class="icon" src="~/images/icons/user.svg" alt=""> <span class="nav-text">Sign out</span>
+                    </button>
+                </form>
+            }
+            else
+            {
+                <a href="/Account/SignIn"><img class="icon" src="~/images/icons/user.svg" alt=""> <span class="nav-text">Sign in</span></a>
+            }
 
             @* the library page, only for building. not part of the app, take it out before the showcase *@
             <a href="/Blocks">Blocks</a>
         </aside>
-=======
-                                            <a href="/Account/SignIn"><img class="icon" src="~/images/icons/user.svg" alt=""> <span class="nav-text">Sign in</span></a>
-                            </aside>
->>>>>>> Stashed changes
 
-                            <main class="main stack">
-                                @RenderBody()
-                            </main>
+        <main class="main stack">
+            @RenderBody()
+        </main>
 
-                        </div>
+    </div>
 
-                    </body>
+</body>
 
-                </html>
+</html>

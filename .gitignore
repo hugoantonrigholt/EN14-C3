@@ -1,6 +1,7 @@
 # build output (dotnet build makes these, never commit them)
 bin/
 obj/
+<<<<<<< HEAD
 
 # IDE settings, personal to each laptop
 .idea/
@@ -22,3 +23,6 @@ desktop.ini
 # python (pi-camera)
 __pycache__/
 *.pyc
+=======
+wwwroot/photos
+>>>>>>> Features/FrontEndFiles

@@ -1,6 +1,9 @@
+@model MeasureViewModel
 @{
     // the text in the browser tab
     ViewData["Title"] = "Measure";
+    var selected = Model.Selected;
+    var selectedNumber = Model.Results.FindIndex(r => r.DatasetId == Model.SelectedDatasetId) + 1;
 }
 
 @* links this page's own css file, wwwroot/css/pages/measure.css *@
@@ -14,77 +17,88 @@
 </div>
 <p class="tip">💡<span class="tip-label">Tip:</span> Pick a dataset and discover what Miko found. Compare the results!</p>
 
-<div class="dataset-picker">
-    <button class="button button-small button-selected">Dataset 1 | Yeast - Warm</button>
-    <button class="button button-small">Dataset 2 | Yeast - Cold</button>
-</div>
-
-<div class="row">
-    <div class="card fill stack">
-        <h2>Dataset 1 | Yeast - Warm</h2>
-
-        <div class="percents">
-            <div class="light-box percent">
-                <p class="percent-number text-live">63%</p>
-                <p class="percent-label">Live | 127 cells</p>
-            </div>
-            <div class="light-box percent">
-                <p class="percent-number text-dead">25%</p>
-                <p class="percent-label">Dead | 84 cells</p>
-            </div>
-            <div class="light-box percent">
-                <p class="percent-number text-unsure">12%</p>
-                <p class="percent-label">Unsure | 32 cells</p>
-            </div>
-        </div>
-
-        <div class="label-group">
-            <div class="row">
-                <p class="fill">Live</p>
-                <p>63%</p>
-            </div>
-            <div class="bar">
-                <div class="bar-fill bar-live" style="width: 63%"></div>
-            </div>
-        </div>
-        <div class="label-group">
-            <div class="row">
-                <p class="fill">Dead</p>
-                <p>25%</p>
-            </div>
-            <div class="bar">
-                <div class="bar-fill bar-dead" style="width: 25%"></div>
-            </div>
-        </div>
-        <div class="label-group">
-            <div class="row">
-                <p class="fill">Unsure</p>
-                <p>12%</p>
-            </div>
-            <div class="bar">
-                <div class="bar-fill bar-unsure" style="width: 12%"></div>
-            </div>
-        </div>
+@if (selected == null)
+{
+    <div class="card stack">
+        <h2>No datasets yet</h2>
+        <p>There is nothing to measure yet. Add a dataset first.</p>
+    </div>
+}
+else
+{
+    @* one button per dataset; a click reloads the page with that dataset selected *@
+    <div class="dataset-picker">
+        @for (var i = 0; i < Model.Results.Count; i++)
+        {
+            var r = Model.Results[i];
+            <a asp-action="Index" asp-route-datasetId="@r.DatasetId"
+               class="button button-small @(r.DatasetId == Model.SelectedDatasetId ? "button-selected" : "")">Dataset @(i + 1) | @r.Name</a>
+        }
     </div>
 
-    <div class="card fill stack">
-        <h2>Compare datasets</h2>
+    <div class="row">
+        <div class="card fill stack">
+            <h2>Dataset @selectedNumber | @selected.Name</h2>
 
-        <div class="compare">
-            <p>Dataset 1 | Yeast - Warm</p>
-            <div class="bar bar-stacked">
-                <div class="bar-live" style="width: 63%"></div>
-                <div class="bar-dead" style="width: 25%"></div>
-                <div class="bar-unsure" style="width: 12%"></div>
-            </div>
+            @if (!selected.HasResult)
+            {
+                <p>Miko has not measured this dataset yet.</p>
+            }
+            else
+            {
+                <div class="percents">
+                    <div class="light-box percent">
+                        <p class="percent-number text-live">@(selected.UninfectedPercent)%</p>
+                        <p class="percent-label">Uninfected | @selected.Uninfected cells</p>
+                    </div>
+                    <div class="light-box percent">
+                        <p class="percent-number text-dead">@(selected.InfectedPercent)%</p>
+                        <p class="percent-label">Infected | @selected.Infected cells</p>
+                    </div>
+                </div>
+
+                <div class="label-group">
+                    <div class="row">
+                        <p class="fill">Uninfected</p>
+                        <p>@(selected.UninfectedPercent)%</p>
+                    </div>
+                    <div class="bar">
+                        <div class="bar-fill bar-live" style="width: @(selected.UninfectedPercent)%"></div>
+                    </div>
+                </div>
+                <div class="label-group">
+                    <div class="row">
+                        <p class="fill">Infected</p>
+                        <p>@(selected.InfectedPercent)%</p>
+                    </div>
+                    <div class="bar">
+                        <div class="bar-fill bar-dead" style="width: @(selected.InfectedPercent)%"></div>
+                    </div>
+                </div>
+            }
         </div>
-        <div class="compare">
-            <p>Dataset 2 | Yeast - Cold</p>
-            <div class="bar bar-stacked">
-                <div class="bar-live" style="width: 62%"></div>
-                <div class="bar-dead" style="width: 22%"></div>
-                <div class="bar-unsure" style="width: 16%"></div>
-            </div>
+
+        <div class="card fill stack">
+            <h2>Compare datasets</h2>
+
+            @for (var i = 0; i < Model.Results.Count; i++)
+            {
+                var r = Model.Results[i];
+                <div class="compare">
+                    <p>Dataset @(i + 1) | @r.Name</p>
+                    @if (r.HasResult)
+                    {
+                        <div class="bar bar-stacked">
+                            <div class="bar-live" style="width: @(r.UninfectedPercent)%"></div>
+                            <div class="bar-dead" style="width: @(r.InfectedPercent)%"></div>
+                        </div>
+                    }
+                    else
+                    {
+                        <p>No result yet.</p>
+                    }
+                </div>
+            }
         </div>
     </div>
-</div>
+}

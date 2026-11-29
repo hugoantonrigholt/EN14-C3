@@ -1,3 +1,4 @@
+@model SignInViewModel
 @{
     // the text in the browser tab
     ViewData["Title"] = "Sign in";
@@ -16,19 +17,27 @@
     <p>Sign into your account to continue</p>
 </div>
 
+@* the form posts to AccountController.SignIn (no action needed: it posts to the same address).
+   asp-for connects each input to a field of SignInViewModel and the form adds the anti-forgery token itself *@
 <form method="post" class="card stack account-form">
+    @* "Wrong username or password." appears here *@
+    <div asp-validation-summary="ModelOnly"></div>
+
     <label class="field">
         <span>Username</span>
-        <input type="text" name="Username" autocomplete="username">
+        <input asp-for="Username" type="text" autocomplete="username">
+        <span asp-validation-for="Username"></span>
     </label>
     <label class="field">
         <span>Password</span>
-        <input type="password" name="Password" autocomplete="current-password">
+        <input asp-for="Password" type="password" autocomplete="current-password">
+        <span asp-validation-for="Password"></span>
     </label>
-    <a class="forgot" href="/Account/ForgotPassword">Forgot password?</a>
-       @* TEMPORARY: there is no real sign in yet, so the button just goes to the Dashboard.
-       change it back to <button type="submit" class="button account-button">Sign in</button> when sign in works *@
-    <a href="/" class="button account-button">Sign in</a>
+
+    @* Forgot password is not built yet, so the link is switched off for now:
+       <a class="forgot" href="/Account/ForgotPassword">Forgot password?</a> *@
+
+    <button type="submit" class="button account-button">Sign in</button>
     <p class="divider">or</p>
     <p class="switch">Don't have an account? <a href="/Account/SignUp">Sign up</a></p>
 </form>

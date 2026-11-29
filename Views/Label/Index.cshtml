@@ -1,6 +1,8 @@
+@model LabelViewModel
 @{
     // the text in the browser tab
     ViewData["Title"] = "Label";
+    var selected = Model.SelectedCell;
 }
 
 @* links this page's own css file, wwwroot/css/pages/label.css *@
@@ -14,66 +16,119 @@
 </div>
 <p class="tip">💡<span class="tip-label">Tip:</span> Tap a marked cell to review Miko's result. If wrong, choose the correct label.</p>
 
-<div class="row">
-    <div class="card fill">
-        <img class="photo" src="~/images/sample.png" alt="Photo of the sample with the cells Miko found">
+@if (!Model.HasPhoto)
+{
+    <div class="card stack">
+        <h2>No photos yet</h2>
+        <p>Take a photo on the Scan page first.</p>
     </div>
-
-    <div class="stack label-side">
-        <div class="card stack">
-            <h2>Miko's labels</h2>
-            <div class="label-counts">
-                <div class="light-box label-count">
-                    <span class="dot dot-live"></span>
-                    <span class="fill">Live</span>
-                    <b>3</b>
-                </div>
-                <div class="light-box label-count">
-                    <span class="dot dot-dead"></span>
-                    <span class="fill">Dead</span>
-                    <b>4</b>
-                </div>
-                <div class="light-box label-count">
-                    <span class="dot dot-unsure"></span>
-                    <span class="fill">Unsure</span>
-                    <b>1</b>
-                </div>
+}
+else
+{
+    <div class="row">
+        <div class="card fill">
+            @* the photo with a ring around every cell Miko found. A click on a ring selects that cell *@
+            <div id="photo-wrap" style="position: relative">
+                <img id="photo" class="photo" src="@Model.PhotoUrl" alt="Photo of the sample with the cells Miko found">
+                @foreach (var c in Model.Cells)
+                {
+                    var isSelected = selected != null && selected.CellId == c.CellId;
+                    <a class="cell-mark" asp-action="Index" asp-route-photoId="@Model.PhotoId" asp-route-cellId="@c.CellId"
+                       data-x="@c.X" data-y="@c.Y" data-r="@c.Radius"
+                       title="@(c.LabelName ?? "No label")"
+                       style="position: absolute; box-sizing: border-box; border-radius: 50%; border: @(isSelected ? 4 : 2)px solid @(c.LabelColour ?? "#999999");@(isSelected ? " box-shadow: 0 0 0 2px #ffffff;" : "")"></a>
+                }
             </div>
         </div>
 
-        <div class="card stack">
-            <h2>Selected cell</h2>
-            <div class="selected-top">
-                <div class="cell-preview"></div>
-                <div class="miko-says">
-                    <p>Miko says</p>
-                    <span class="badge">Live</span>
+        <div class="stack label-side">
+            <div class="card stack">
+                <h2>Miko's labels</h2>
+                <div class="label-counts">
+                    @foreach (var l in Model.LabelCounts)
+                    {
+                        <div class="light-box label-count">
+                            <span class="dot dot-@LabelCss.For(l.Name)"></span>
+                            <span class="fill">@l.Name</span>
+                            <b>@l.Count</b>
+                        </div>
+                    }
                 </div>
             </div>
-            <p>Change the label (if needed):</p>
-            <div class="choices">
-                <button class="button button-small"><span class="dot dot-live"></span> Live</button>
-                <button class="button button-small"><span class="dot dot-dead"></span> Dead</button>
-                <button class="button button-small"><span class="dot dot-unsure"></span> Unsure</button>
+
+            <div class="card stack">
+                <h2>Selected cell</h2>
+                @if (selected == null)
+                {
+                    <p>Miko did not find any cells on this photo.</p>
+                }
+                else
+                {
+                    @* posts to LabelController.SaveCorrection *@
+                    <form method="post" asp-controller="Label" asp-action="SaveCorrection" class="stack">
+                        <input type="hidden" name="cellId" value="@selected.CellId">
+                        <div class="selected-top">
+                            <div class="cell-preview"></div>
+                            <div class="miko-says">
+                                <p>Miko says</p>
+                                <span class="badge">@(selected.LabelName ?? "-")</span>
+                            </div>
+                        </div>
+                        <p>Change the label (if needed):</p>
+                        <div class="choices">
+                            @* one choice can be selected. The radio buttons can be hidden and styled with css *@
+                            @foreach (var o in Model.LabelOptions)
+                            {
+                                <label class="button button-small">
+                                    <input type="radio" name="labelId" value="@o.LabelId" checked="@(selected.LabelId == o.LabelId)">
+                                    <span class="dot dot-@LabelCss.For(o.Name)"></span> @o.Name
+                                </label>
+                            }
+                        </div>
+                        <button type="submit" class="button button-primary button-small save">Save correction</button>
+                    </form>
+                }
             </div>
-            <button class="button button-primary button-small save">Save correction</button>
         </div>
     </div>
-</div>
 
-<div class="card stack">
-    <div class="cells-header">
-        <h2>Selected cells</h2>
-        <p><span class="changed">⇄</span> = label changed</p>
+    <div class="card stack">
+        <div class="cells-header">
+            <h2>Selected cells</h2>
+            <p><span class="changed">⇄</span> = label changed</p>
+        </div>
+        <div class="cells">
+            @foreach (var c in Model.Cells)
+            {
+                <a asp-action="Index" asp-route-photoId="@Model.PhotoId" asp-route-cellId="@c.CellId">
+                    <div class="cell cell-@LabelCss.For(c.LabelName)">
+                        @if (c.Changed)
+                        {
+                            <span class="changed">⇄</span>
+                        }
+                    </div>
+                </a>
+            }
+        </div>
     </div>
-    <div class="cells">
-        <div class="cell cell-live"></div>
-        <div class="cell cell-unsure"></div>
-        <div class="cell cell-dead"><span class="changed">⇄</span></div>
-        <div class="cell cell-dead"></div>
-        <div class="cell cell-dead"></div>
-        <div class="cell cell-live"></div>
-        <div class="cell cell-dead"></div>
-        <div class="cell cell-live"><span class="changed">⇄</span></div>
-    </div>
-</div>
+
+    <script>
+        // x, y and radius are pixels of the original photo. Once the photo has loaded and its real
+        // size is known, they are turned into percentages, so the rings stay on the cells at any width
+        (function () {
+            var img = document.getElementById("photo");
+            function place() {
+                var w = img.naturalWidth, h = img.naturalHeight;
+                if (!w || !h) return;
+                document.querySelectorAll(".cell-mark").forEach(function (m) {
+                    var x = +m.dataset.x, y = +m.dataset.y, r = +m.dataset.r;
+                    m.style.left = ((x - r) / w * 100) + "%";
+                    m.style.top = ((y - r) / h * 100) + "%";
+                    m.style.width = (2 * r / w * 100) + "%";
+                    m.style.height = (2 * r / h * 100) + "%";
+                });
+            }
+            if (img.complete) place(); else img.addEventListener("load", place);
+        })();
+    </script>
+}

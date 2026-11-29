@@ -7,7 +7,7 @@
 
 .app {
     display: grid;
-        grid-template-columns: 260px minmax(0, 1fr); /* sidebar is 260px wide, main gets the rest */
+    grid-template-columns: 260px minmax(0, 1fr); /* sidebar is 260px wide, main gets the rest */
     min-height: 100vh; /* 100vh = the full height of the screen */
 }
 
@@ -90,7 +90,7 @@
 
 /* ---------- phone ----------
     This can get a bit tricky, don't worry if it's too complicated or vague for now!
-    
+
    the rules in here only work when the screen is 800px wide or smaller.
    only write what is different from the computer version */
 
@@ -98,22 +98,17 @@
     .app {
         grid-template-columns: minmax(0, 1fr);
     }
-    
-    .row {
-        flex-direction: column;
-    }
 
-<<<<<<< Updated upstream
     .row {
         flex-direction: column; /* on a phone, rows go under each other too */
         align-items: stretch; /* and full width again, also when the row has .middle */
-=======
+    }
+
     .sidebar {
         flex-direction: row;
         align-items: center;
         justify-content: space-between;
         padding: 8px 12px;
->>>>>>> Stashed changes
     }
 
     .logo-name {
@@ -144,8 +139,7 @@
     }
 
     .logo-name .icon {
-    width: 34px;
-    height: 34px;
+        width: 34px;
+        height: 34px;
     }
-
 }

@@ -1,3 +1,4 @@
+@model Mikos_Lab.ViewModels.HomeViewModel
 @{
     // the text in the browser tab
     ViewData["Title"] = "Dashboard";
@@ -7,11 +8,6 @@
 @section Styles {
     <link rel="stylesheet" href="~/css/pages/home.css">
 }
-@* to build, from the Dashboard frame in Figma:
-   - stat cards
-   - charts
-   - dataset cards
-   - the buttons Add photos, Label and Train *@
 
 <div class="welcome">
     <h1>Welcome back, Scientist!</h1>
@@ -20,9 +16,9 @@
 <p class="tip"> <span class="tip-label">💡Tip:</span> New here? Start with Scan, then Label your cells and Train the AI!
 </p>
 <div class="row actions">
-    <a href="/Scan" class="button button-primary">Add photos</a>
-    <a href="/Label" class="button">Label</a>
-    <a href="/Train" class="button">Train</a>
+    <a asp-controller="Scan" asp-action="Index" class="button button-primary">Add photos</a>
+    <a asp-controller="Label" asp-action="Index" class="button">Label</a>
+    <a asp-controller="Train" asp-action="Index" class="button">Train</a>
 </div>
 
 
@@ -31,28 +27,28 @@
         <span class="icon-circle"><img class="icon" src="~/images/icons/datasets.svg" alt=""></span>
         <div>
             <p class="stat-label">Datasets</p>
-            <p class="stat-number">2</p>
+            <p class="stat-number">@Model.DatasetCount</p>
         </div>
     </div>
     <div class="card fill stat">
         <span class="icon-circle"><img class="icon" src="~/images/icons/photos.svg" alt=""></span>
         <div>
             <p class="stat-label">Photos</p>
-            <p class="stat-number">135</p>
+            <p class="stat-number">@Model.PhotoCount</p>
         </div>
     </div>
     <div class="card fill stat">
         <span class="icon-circle"><img class="icon" src="~/images/icons/label.svg" alt=""></span>
         <div>
             <p class="stat-label">Cells labelled</p>
-            <p class="stat-number">486</p>
+            <p class="stat-number">@Model.CellsLabelled</p>
         </div>
     </div>
     <div class="card fill stat">
         <span class="icon-circle"><img class="icon" src="~/images/icons/trophy.svg" alt=""></span>
         <div>
             <p class="stat-label">Last result</p>
-            <p class="stat-number">73% live</p>
+            <p class="stat-number">@(Model.LastInfectedPercent.HasValue ? $"{Model.LastInfectedPercent}% infected" : "–")</p>
         </div>
     </div>
 </div>
@@ -60,73 +56,52 @@
 <div class="row">
     <div class="card fill stack">
         <h2>Your datasets</h2>
-        <div class="light-box row dataset">
-            <div class="fill">
-                <p class="dataset-name">Yeast - Warm</p>
-                <p class="dataset-info">Photos 58 | Cells 213</p>
-            </div>
-            <p class="dataset-date">Dec 15</p>
-        </div>
-        <div class="light-box row dataset">
-            <div class="fill">
-                <p class="dataset-name">Yeast - Cold</p>
-                <p class="dataset-info">Photos 77 | Cells 273</p>
-            </div>
-            <p class="dataset-date">Nov 24</p>
-        </div>
+        @if (!Model.Datasets.Any())
+        {
+            <p>No datasets yet.</p>
+        }
+        @foreach (var d in Model.Datasets)
+        {
+            <a asp-controller="Measure" asp-action="Index" asp-route-datasetId="@d.DatasetId"
+               style="display: block; color: inherit; text-decoration: none">
+                <div class="light-box row dataset">
+                    <div class="fill">
+                        <p class="dataset-name">@d.Name</p>
+                        <p class="dataset-info">Photos @d.PhotoCount | Cells @d.CellCount</p>
+                    </div>
+                    <p class="dataset-date">@d.CreatedAt.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)</p>
+                </div>
+            </a>
+        }
     </div>
     <div class="card fill stack">
         <h2>Labels per group</h2>
-        <div class="label-group">
-            <div class="row">
-                <p class="fill">Live</p>
-                <p>245 cells</p>
+        @foreach (var g in Model.LabelGroups)
+        {
+            <div class="label-group">
+                <div class="row">
+                    <p class="fill">@g.Name</p>
+                    <p>@g.CellCount cells</p>
+                </div>
+                <div class="bar">
+                    <div class="bar-fill bar-@LabelCss.For(g.Name)" style="width: @(g.Percent)%"></div>
+                </div>
             </div>
-            <div class="bar">
-                <div class="bar-fill bar-live" style="width: 50%"></div>
-            </div>
-        </div>
-        <div class="label-group">
-            <div class="row">
-                <p class="fill">Dead</p>
-                <p>162 cells</p>
-            </div>
-            <div class="bar">
-                <div class="bar-fill bar-dead" style="width: 33%"></div>
-            </div>
-        </div>
-        <div class="label-group">
-            <div class="row">
-                <p class="fill">Unsure</p>
-                <p>79 cells</p>
-            </div>
-            <div class="bar">
-                <div class="bar-fill bar-unsure" style="width: 16%"></div>
-            </div>
-        </div>
-                <h2>AI getting smarter</h2>
+        }
+        <h2>AI getting smarter</h2>
+        @if (!Model.Accuracy.Any())
+        {
+            <p>No trained versions yet.</p>
+        }
         <div class="chart">
-            <div class="chart-col">
-                <p>32%</p>
-                <div class="chart-bar" style="height: 32px"></div>
-                <p>V1</p>
-            </div>
-            <div class="chart-col">
-                <p>56%</p>
-                <div class="chart-bar" style="height: 56px"></div>
-                <p>V2</p>
-            </div>
-            <div class="chart-col">
-                <p>74%</p>
-                <div class="chart-bar" style="height: 74px"></div>
-                <p>V3</p>
-            </div>
-            <div class="chart-col">
-                <p>88%</p>
-                <div class="chart-bar" style="height: 88px"></div>
-                <p>V4</p>
-            </div>
+            @foreach (var a in Model.Accuracy)
+            {
+                <div class="chart-col">
+                    <p>@(a.Percent)%</p>
+                    <div class="chart-bar" style="height: @(a.Percent)px"></div>
+                    <p>@a.Version</p>
+                </div>
+            }
         </div>
-          
     </div>
 </div>

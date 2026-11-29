@@ -1,24 +1,54 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Mikos_Lab.Data;
+using Mikos_Lab.Services;
+
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddEndpointsApiExplorer();
 
-// WithViews = controllers can also show the pages in Views/
-builder.Services.AddControllersWithViews();
-
+// database (the connection string is called "Miko" in appsettings.json)
 builder.Services.AddDbContext<MikoContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("Miko")));
+
+// login with a cookie
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(o => o.LoginPath = "/Account/SignIn");
+
+// MVC pages + API controllers; every action needs login unless it has [AllowAnonymous]
+builder.Services.AddControllersWithViews(o => o.Filters.Add(new AuthorizeFilter()));
+
+// where photos come from: the test folder now, the Pi camera later (swap this one line)
+builder.Services.AddScoped<IPhotoSource, TestFolderPhotoSource>();
+
+// the "take a photo" logic, used by the API and by the Scan page
+builder.Services.AddScoped<PhotoService>();
+
+// the connection to Ander's ML service; its address is MlService:BaseUrl in appsettings.json
+builder.Services.AddHttpClient<IMlClient, MlClient>(c =>
+{
+    c.BaseAddress = new Uri(builder.Configuration["MlService:BaseUrl"]!);
+    c.Timeout = TimeSpan.FromSeconds(60);
+});
+
+// Swagger
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
 var app = builder.Build();
 
-// serves the files in wwwroot (css, images)
-app.UseStaticFiles();
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI(); // opens at /swagger
+}
 
-app.MapControllers();
+app.UseStaticFiles();   // wwwroot: css, js, images, saved photos
+app.UseRouting();
+app.UseAuthentication(); // who are you?
+app.UseAuthorization();  // are you allowed?
 
-// /Scan opens ScanController.Index, / opens HomeController.Index
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
-
 
 app.Run();
