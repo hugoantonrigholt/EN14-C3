@@ -1,3 +1,4 @@
+@model ScanViewModel
 @{
     // the text in the browser tab
     ViewData["Title"] = "Scan";
@@ -8,55 +9,79 @@
     <link rel="stylesheet" href="~/css/pages/scan.css">
 }
 
-
-@* to build, from the Scan frame in Figma:
-   - the live view from the microscope
-     (it's one img tag, see pi-camera/README.md: <img src="http://miko.local:8000/stream">)
-   - sharpness bar
-   - sample info
-   - the Take a photo button
-   - thumbnails of the photos taken *@
-
 <div class="welcome">
     <h1>Scan your sample!</h1>
     <p>Place your sample under Miko's lens, bring it into focus, and snap a photo of your discovery.</p>
 </div>
 <p class="tip">💡<span class="tip-label">Tip:</span> Turn the focus knob slowly until the bar turns green, then press Take Photo.</p>
 
-<div class="row">
-    <div class="card fill">
-        <div class="live">
-            <span class="live-badge">● LIVE</span>
-            <img src="http://miko.local:8000/stream" alt="Live view from the microscope">
-        </div>
-    </div>
+@* messages from ScanController.TakePhoto *@
+@if (TempData["Error"] is string error)
+{
+    <p class="tip">⚠️ @error</p>
+}
+@if (TempData["Info"] is string info)
+{
+    <p class="tip">ℹ️ @info</p>
+}
 
-    <div class="stack scan-side">
-        <div class="card stack">
-            <h2>Sharpness</h2>
-            <div class="bar">
-                <div class="bar-fill bar-live" style="width: 80%"></div>
+@if (!Model.HasSample)
+{
+    <div class="card stack">
+        <h2>No sample yet</h2>
+        <p>There is no sample to scan. Add a sample first.</p>
+    </div>
+}
+else
+{
+    <div class="row">
+        <div class="card fill">
+            <div class="live">
+                <span class="live-badge">● LIVE</span>
+                <img src="http://miko.local:8000/stream" alt="Live view from the microscope">
             </div>
         </div>
 
-        <button class="button button-primary"><img class="icon" src="~/images/icons/scan.svg" alt=""> Take a photo</button>
+        <div class="stack scan-side">
+            <div class="card stack">
+                <h2>Sharpness</h2>
+                <div class="bar">
+                    @* the sharpness of the latest photo, 0 to 100. Later this follows the live view *@
+                    <div class="bar-fill bar-live" style="width: @((int)Math.Min(100, Model.Sharpness))%"></div>
+                </div>
+            </div>
 
-        <div class="card stack fill">
-            <h2>Sample info</h2>
-            <div class="info-row"><span>Name</span><b>Yeast - warm</b></div>
-            <div class="info-row"><span>Zoom</span><b>40x</b></div>
-            <div class="info-row"><span>Light</span><b>Bright</b></div>
-            <div class="info-row"><span>Date</span><b>10-11-2026</b></div>
-            <div class="info-row"><span>Dataset</span><b>2</b></div>
+            @* posts to ScanController.TakePhoto, then comes back to this page *@
+            <form method="post" asp-controller="Scan" asp-action="TakePhoto">
+                <input type="hidden" name="sampleId" value="@Model.SampleId">
+                <input type="hidden" name="lensId" value="@Model.LensId">
+                <button type="submit" class="button button-primary"><img class="icon" src="~/images/icons/scan.svg" alt=""> Take a photo</button>
+            </form>
+
+            <div class="card stack fill">
+                <h2>Sample info</h2>
+                <div class="info-row"><span>Name</span><b>@Model.SampleName</b></div>
+                <div class="info-row"><span>Zoom</span><b>@(Model.LensMagnification)x</b></div>
+                <div class="info-row"><span>Light</span><b>@Model.Light</b></div>
+                <div class="info-row"><span>Date</span><b>@Model.PreparedOn.ToString("dd-MM-yyyy")</b></div>
+                <div class="info-row"><span>Dataset</span><b>@Model.DatasetName</b></div>
+            </div>
         </div>
     </div>
-</div>
 
-<div class="card stack">
-    <h2>3 photos of this sample</h2>
-    <div class="thumbs">
-        <div class="thumb"></div>
-        <div class="thumb"></div>
-        <div class="thumb"></div>
+    <div class="card stack">
+        <h2>@Model.Photos.Count @(Model.Photos.Count == 1 ? "photo" : "photos") of this sample</h2>
+        <div class="thumbs">
+            @foreach (var p in Model.Photos)
+            {
+                @* a click opens the photo on the Label page *@
+                <a asp-controller="Label" asp-action="Index" asp-route-photoId="@p.PhotoId">
+                    <div class="thumb">
+                        <img src="@p.PhotoUrl" alt="Photo taken on @p.TakenAt.ToString("dd-MM-yyyy HH:mm")"
+                             style="width: 100%; height: 100%; object-fit: cover">
+                    </div>
+                </a>
+            }
+        </div>
     </div>
-</div>
+}

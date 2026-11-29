@@ -13,7 +13,9 @@ from datetime import datetime
 from flask import Flask, Response, jsonify
 from picamera2 import Picamera2
 
-STREAM_SIZE = (1640, 1232)  # full view, binned 2x2. drop to (820, 616) if the stream lags
+# STREAM_SIZE = (1640, 1232)  # full view, binned 2x2. drop to (820, 616) if the stream lags
+STREAM_SIZE = (3280, 2464)  # full view, binned 2x2. drop to (820, 616) if the stream lags
+
 STILL_SIZE = (3280, 2464)   # every pixel the v2 sensor has
 PORT = 8000
 

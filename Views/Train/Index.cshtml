@@ -1,3 +1,4 @@
+@model TrainViewModel
 @{
     // the text in the browser tab
     ViewData["Title"] = "Train";
@@ -14,52 +15,104 @@
 </div>
 <p class="tip">💡<span class="tip-label">Tip:</span> The more cells you label, the better Miko gets. Every cell counts!</p>
 
-<div class="card row model">
-    <div class="fill">
-        <p class="model-name">Model V4 | Yeast - Warm</p>
-        <p class="model-status">Ready to train again.</p>
-    </div>
-    <button class="button button-primary"><img class="icon" src="~/images/icons/train.svg" alt=""> Start training</button>
-</div>
+@* messages from TrainController.Start *@
+@if (TempData["Error"] is string error)
+{
+    <p class="tip">⚠️ @error</p>
+}
+@if (TempData["Info"] is string info)
+{
+    <p class="tip">ℹ️ @info</p>
+}
 
-<div class="row">
-    <div class="card fill stat">
-        <span class="icon-circle"><img class="icon" src="~/images/icons/label.svg" alt=""></span>
-        <div>
-            <p class="stat-label">Cells labelled</p>
-            <p class="stat-number">486</p>
+@if (!Model.HasDataset)
+{
+    <div class="card stack">
+        <h2>No dataset yet</h2>
+        <p>There is no dataset to train on. Add a dataset first.</p>
+    </div>
+}
+else
+{
+    <div class="card row model">
+        <div class="fill">
+            <p class="model-name">@(Model.LatestVersionNo > 0 ? "Model V" + Model.LatestVersionNo : "Base model") | @Model.DatasetName</p>
+            @* while Miko is training the text shows the progress; the page needs a little script
+               to refresh it (ask TrainController.Status every few seconds), this comes with the ML part *@
+            <p class="model-status">
+                @if (Model.IsTraining)
+                {
+                    <text>Miko is learning… @(Model.ProgressPercent)%</text>
+                }
+                else if (Model.CellsLabelled < Model.MinLabels)
+                {
+                    <text>Label at least @Model.MinLabels cells first (@Model.CellsLabelled so far).</text>
+                }
+                else
+                {
+                    <text>Ready to train again.</text>
+                }
+            </p>
         </div>
-    </div>
-    <div class="card fill stat">
-        <span class="icon-circle"><img class="icon" src="~/images/icons/measure.svg" alt=""></span>
-        <div>
-            <p class="stat-label">Accuracy</p>
-            <p class="stat-number">86%</p>
-        </div>
-    </div>
-</div>
 
-<div class="card stack meaning">
-    <h2>What does this mean?</h2>
-    <p>The AI guessed right about 9 out of 10 cells. That's pretty good! 🍎 To make it even better, label more cells — especially tricky ones.</p>
-</div>
+        @* posts to TrainController.Start. Faded and not clickable while training or with too few labels *@
+        <form method="post" asp-controller="Train" asp-action="Start">
+            <input type="hidden" name="datasetId" value="@Model.DatasetId">
+            <button type="submit" class="button button-primary" disabled="@(!Model.CanTrain)">
+                <img class="icon" src="~/images/icons/train.svg" alt=""> @(Model.IsTraining ? "Training…" : "Start training")
+            </button>
+        </form>
+    </div>
 
-<div class="card stack">
-    <h2>Where it went wrong?</h2>
-    <div class="mistakes">
-        <div class="light-box mistake">
-            <div class="mistake-img"></div>
+    <div class="row">
+        <div class="card fill stat">
+            <span class="icon-circle"><img class="icon" src="~/images/icons/label.svg" alt=""></span>
             <div>
-                <p>AI said: <b class="text-live">Live</b></p>
-                <p>You said: <b class="text-dead">Dead</b></p>
+                <p class="stat-label">Cells labelled</p>
+                <p class="stat-number">@Model.CellsLabelled</p>
             </div>
         </div>
-        <div class="light-box mistake">
-            <div class="mistake-img"></div>
+        <div class="card fill stat">
+            <span class="icon-circle"><img class="icon" src="~/images/icons/measure.svg" alt=""></span>
             <div>
-                <p>AI said: <b class="text-unsure">Unsure</b></p>
-                <p>You said: <b class="text-live">Live</b></p>
+                <p class="stat-label">Accuracy</p>
+                <p class="stat-number">@(Model.IsTraining ? "Updating…" : Model.AccuracyPercent.HasValue ? $"{Model.AccuracyPercent}%" : "–")</p>
             </div>
         </div>
     </div>
-</div>
+
+    <div class="card stack meaning">
+        <h2>What does this mean?</h2>
+        @if (Model.AccuracyPercent.HasValue)
+        {
+            <p>The AI guessed right about @(Model.AccuracyPercent / 10) out of 10 cells. To make it even better, label more cells, especially tricky ones.</p>
+        }
+        else
+        {
+            <p>Miko has not been trained on your cells yet. Label some cells and press Start training to see how well he guesses.</p>
+        }
+    </div>
+
+    <div class="card stack">
+        <h2>Where it went wrong?</h2>
+        @if (!Model.Mistakes.Any())
+        {
+            <p>No mistakes found yet.</p>
+        }
+        <div class="mistakes">
+            @foreach (var m in Model.Mistakes)
+            {
+                @* a click opens that cell on the Label page *@
+                <a asp-controller="Label" asp-action="Index" asp-route-cellId="@m.CellId">
+                    <div class="light-box mistake">
+                        <div class="mistake-img"></div>
+                        <div>
+                            <p>AI said: <b class="text-@LabelCss.For(m.PredictedLabel)">@m.PredictedLabel</b></p>
+                            <p>You said: <b class="text-@LabelCss.For(m.CorrectLabel)">@m.CorrectLabel</b></p>
+                        </div>
+                    </div>
+                </a>
+            }
+        </div>
+    </div>
+}

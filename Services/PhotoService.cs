@@ -1,0 +1,118 @@
+using Microsoft.EntityFrameworkCore;
+using Mikos_Lab.Data;
+using Mikos_Lab.DTOs;
+using Mikos_Lab.Models;
+
+namespace Mikos_Lab.Services;
+
+public enum TakePhotoStatus { Ok, SampleNotFound, LensNotFound, CameraFailed }
+
+public record TakePhotoResult(TakePhotoStatus Status, PhotoDto? Photo = null, string? Message = null);
+
+// The "take a photo" logic, in one place. Both the API (POST /api/photos/take)
+// and the Scan page's button use it.
+public class PhotoService
+{
+    private readonly MikoContext _db;
+    private readonly IPhotoSource _source;
+    private readonly IMlClient _ml;
+    private readonly IWebHostEnvironment _env;
+    private readonly ILogger<PhotoService> _logger;
+
+    public PhotoService(
+        MikoContext db, IPhotoSource source, IMlClient ml,
+        IWebHostEnvironment env, ILogger<PhotoService> logger)
+    {
+        _db = db;
+        _source = source;
+        _ml = ml;
+        _env = env;
+        _logger = logger;
+    }
+
+    public async Task<TakePhotoResult> TakeAsync(
+        int userId, int sampleId, int lensId, CancellationToken ct = default)
+    {
+        // the sample must belong to the signed-in user, and the lens must exist
+        var sampleOk = await _db.Samples
+            .AnyAsync(s => s.SampleId == sampleId && s.Dataset.UserId == userId, ct);
+        if (!sampleOk) return new TakePhotoResult(TakePhotoStatus.SampleNotFound);
+
+        var lens = await _db.Lenses.FirstOrDefaultAsync(l => l.LensId == lensId, ct);
+        if (lens == null) return new TakePhotoResult(TakePhotoStatus.LensNotFound);
+
+        // 1. get the photo (test folder now, the Pi later)
+        (byte[] Bytes, string Extension) photo;
+        try
+        {
+            photo = await _source.TakePhotoAsync(ct);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            return new TakePhotoResult(TakePhotoStatus.CameraFailed, null, "Could not get a photo: " + ex.Message);
+        }
+
+        // 2. save the file in wwwroot/photos
+        var fileName = Guid.NewGuid() + photo.Extension;
+        var folder = Path.Combine(_env.ContentRootPath, "wwwroot", "photos");
+        Directory.CreateDirectory(folder);
+        var fullPath = Path.Combine(folder, fileName);
+        await File.WriteAllBytesAsync(fullPath, photo.Bytes, ct);
+
+        var row = new Photo
+        {
+            SampleId = sampleId,
+            LensId = lensId,
+            PhotoFile = fileName,
+            Sharpness = 0, // TODO: someone has to calculate this
+            TakenAt = DateTime.UtcNow
+        };
+
+        // 3. send the photo to Ander's /find-cells
+        FindCellsResponse? analysis = null;
+        try
+        {
+            analysis = await _ml.FindCellsAsync(fullPath, lens.UmPerPx, ct: ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException
+                                      or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // the photo is still saved; it just has no cells yet
+            _logger.LogWarning(ex, "ML service call failed for photo {File}", fileName);
+        }
+
+        // 4. turn the answer into Cell rows (found by the model, not by the student)
+        if (analysis != null)
+        {
+            var labelIds = await _db.Labels.ToDictionaryAsync(l => l.Name, l => l.LabelId, ct);
+            foreach (var c in analysis.Cells)
+            {
+                if (!labelIds.TryGetValue(c.Label, out var labelId))
+                {
+                    _logger.LogWarning("ML service sent an unknown label '{Label}', cell skipped", c.Label);
+                    continue;
+                }
+                row.Cells.Add(new Cell
+                {
+                    X = c.X,
+                    Y = c.Y,
+                    Radius = c.Radius,
+                    FoundBy = FoundBy.Model,
+                    LabelId = labelId // LabelledAt stays empty: no student has checked it yet
+                });
+            }
+        }
+
+        // 5. one save: the photo and all its cells together
+        _db.Photos.Add(row);
+        await _db.SaveChangesAsync(ct);
+
+        var url = "/photos/" + fileName;
+        var dto = new PhotoDto(
+            row.PhotoId, row.SampleId, url, row.Sharpness, row.TakenAt,
+            Analysed: analysis != null,
+            Cells: analysis?.Cells ?? new List<FoundCellDto>(),
+            Counts: analysis?.Counts);
+        return new TakePhotoResult(TakePhotoStatus.Ok, dto);
+    }
+}

@@ -1,3 +1,4 @@
+@model SignUpViewModel
 @{
     // the text in the browser tab
     ViewData["Title"] = "Sign up";
@@ -16,22 +17,25 @@
     <p>Create an account to continue</p>
 </div>
 
+@* the form posts to AccountController.SignUp. The Email field is taken out: the database has
+   no email column yet (it comes together with Forgot password) *@
 <form method="post" class="card stack account-form">
-    <label class="field">
-        <span>Email</span>
-        <input type="email" name="Email" autocomplete="email">
-    </label>
+    <div asp-validation-summary="ModelOnly"></div>
+
     <label class="field">
         <span>Username</span>
-        <input type="text" name="Username" autocomplete="username">
+        <input asp-for="Username" type="text" autocomplete="username">
+        <span asp-validation-for="Username"></span>
     </label>
     <label class="field">
         <span>Password</span>
-        <input type="password" name="Password" autocomplete="new-password">
+        <input asp-for="Password" type="password" autocomplete="new-password">
+        <span asp-validation-for="Password"></span>
     </label>
     <label class="field">
         <span>Repeat password</span>
-        <input type="password" name="RepeatPassword" autocomplete="new-password">
+        <input asp-for="RepeatPassword" type="password" autocomplete="new-password">
+        <span asp-validation-for="RepeatPassword"></span>
     </label>
     <button type="submit" class="button account-button">Sign up</button>
     <p class="divider">or</p>
