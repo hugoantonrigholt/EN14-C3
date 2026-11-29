@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Mikos_Lab")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b5c6b55045700eef90e415f8ec686d70725221b2")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+07f895bd6b9bd063080938d02c1cbcabbd8bd76b")]
 [assembly: System.Reflection.AssemblyProductAttribute("Mikos_Lab")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Mikos_Lab")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
