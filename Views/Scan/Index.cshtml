@@ -45,7 +45,10 @@ else
                 else
                 {
                     @* the browser opens the Pi's stream directly, so the Pi has to be reachable from this computer *@
-                    <img src="@Model.StreamUrl" alt="Live view from the microscope">
+                    <img id="live-img" src="@Model.StreamUrl" alt="Live view from the microscope"
+                         onerror="this.hidden = true; document.getElementById('live-off').hidden = false">
+                    @* shown when the stream doesn't load. the script below tries again every few seconds *@
+                    <p id="live-off" hidden>No live view: Miko doesn't answer at @Model.CameraUrl. Is the Pi on and connected to this laptop?</p>
                 }
             </div>
         </div>
@@ -146,8 +149,15 @@ else
                     fill.style.background = sharp ? "var(--color-primary)"
                         : answer.score >= 0.7 ? "var(--color-unsure)" : "var(--color-dead)";
                     hint.textContent = answer.hint;
+                    // the pi answers again but the stream gave up earlier: load it again
+                    const live = document.getElementById("live-img");
+                    if (live.hidden) {
+                        live.hidden = false;
+                        document.getElementById("live-off").hidden = true;
+                        live.src = "@Model.StreamUrl" + "?t=" + Date.now(); // new address so the browser doesn't reuse the failed one
+                    }
                 } catch {
-                    hint.textContent = "No microscope. Is the Pi on and the cable in?";
+                    hint.textContent = "No microscope. Is the Pi on and connected?";
                 }
             }
 
