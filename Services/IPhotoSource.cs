@@ -5,7 +5,8 @@ namespace Mikos_Lab.Services;
 // one new class and changing one line in Program.cs.
 public interface IPhotoSource
 {
-    Task<(byte[] Bytes, string Extension)> TakePhotoAsync(CancellationToken ct = default);
+    // Sharpness: 0 to 100, how sharp the picture was when it was taken. 0 = not known
+    Task<(byte[] Bytes, string Extension, double Sharpness)> TakePhotoAsync(CancellationToken ct = default);
 }
 
 public class TestFolderPhotoSource : IPhotoSource
@@ -22,7 +23,7 @@ public class TestFolderPhotoSource : IPhotoSource
             : Path.Combine(env.ContentRootPath, configured);
     }
 
-    public async Task<(byte[] Bytes, string Extension)> TakePhotoAsync(CancellationToken ct = default)
+    public async Task<(byte[] Bytes, string Extension, double Sharpness)> TakePhotoAsync(CancellationToken ct = default)
     {
         if (!Directory.Exists(_folder))
             throw new InvalidOperationException($"Test folder not found: {_folder}");
@@ -35,6 +36,6 @@ public class TestFolderPhotoSource : IPhotoSource
 
         var pick = files[Random.Shared.Next(files.Length)];
         var bytes = await File.ReadAllBytesAsync(pick, ct);
-        return (bytes, Path.GetExtension(pick).ToLowerInvariant());
+        return (bytes, Path.GetExtension(pick).ToLowerInvariant(), 0);   // a test photo has no sharpness
     }
 }

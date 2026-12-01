@@ -27,7 +27,8 @@ Your laptop has to be on the same network as the Pi (for now, the phone hotspot)
 | `POST /sharpness/reset` | Forgets the sharpest picture so far | A new sample, or a new spot on the slide |
 | `POST /lock` | Keeps the white balance the camera found, sets the exposure so the brightest part of the background is 220 of 255 with the lowest gain, saves it on the Pi, and returns it. Takes 1 to 3 seconds | Once, on an empty part of the slide, before focusing |
 | `POST /unlock` | Lets the camera choose them again and forgets the saved lock | A new lens or new light |
-| `http://miko.local:8000/info` | Camera model, sizes, `ok`, Pi temperature, `throttled`, `locked`, exposure and gains, as JSON | Checking the camera works. `ok` is false when no frame came in for 3 seconds |
+| `POST /calibrate` | Takes a raw photo of the empty slide and writes the colour correction to `pi/miko_imx219_noir.json`. Forgets the lock. Works after a restart of the service | Once per microscope, on an empty bright part of the slide. Again after a new lens or new light |
+| `http://miko.local:8000/info` | Camera model, sizes, `ok`, Pi temperature, `throttled`, `calibrated`, `locked`, exposure and gains, as JSON | Checking the camera works. `ok` is false when no frame came in for 3 seconds |
 
 Both photo sizes show the whole field of view: the stream combines each 2 x 2 block of pixels into one, the still keeps every pixel. For counting cells, use the still.
 
@@ -92,10 +93,12 @@ The server allows other pages to fetch its photos with JavaScript (`fetch("http:
 
 ## Known limits
 
-- Only one capture runs at a time. Taking a `still.jpg` pauses the stream and the sharpness for about a second.
+- The stream is made by the Pi 4's hardware JPEG encoder, once, and shared by everyone watching, so more viewers don't make it slower. `photo.jpg` is the newest stream frame.
+- Taking a `still.jpg` or calibrating stops the stream for 1 to 2 seconds: the encoder can't run in the full-size mode. The page picks the stream up again by itself.
 - The lock is for everyone using the server, not per user. It is saved in `pi/lock.json` on the Pi, so it is still there after a restart, and photos from different days match. Lock on an empty bright part of the slide: then the settings come from the lamp, not from how many cells are in view. Unlock when the lens or the light changes.
 - The stream and the full photos get the same noise reduction and sharpening, so the focus bar judges the same picture the photo will have.
 - The bar can't tell dust from cells. Dust or scratches on the other side of the glass give a second sharp point, about a third of a turn of the focus wheel away. Landed on specks instead of cells? Click New sample and keep turning.
 - `miko.local` only works on the same network as the Pi. It does not work on eduroam.
 - The camera is the NoIR version, so colours look pink in daylight. Under Miko's LED they look normal. The server loads the NoIR tuning file (`imx219_noir.json`), which has the white balance and colours for a sensor without an infrared filter. With a normal Camera V2, set `TUNING_FILE = "imx219.json"` in `pi/stream.py`.
+- Without its lens the sensor makes the corners darker and another colour than the middle. Calibrate colour fixes that: after `sudo systemctl restart miko-camera` the server loads `miko_imx219_noir.json` instead of the stock file, and Lock light takes its white balance from the calibration instead of from auto white balance. Delete that file and restart to go back to the stock colours.
 - No password protects the server. Anyone on the same network can see the camera. That is fine on a phone hotspot, not on a public network.

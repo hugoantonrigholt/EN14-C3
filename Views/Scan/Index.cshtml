@@ -45,10 +45,7 @@ else
                 else
                 {
                     @* the browser opens the Pi's stream directly, so the Pi has to be reachable from this computer *@
-                    <img id="live-img" src="@Model.StreamUrl" alt="Live view from the microscope"
-                         onerror="this.hidden = true; document.getElementById('live-off').hidden = false">
-                    @* shown when the stream doesn't load. the script below tries again every few seconds *@
-                    <p id="live-off" hidden>No live view: Miko doesn't answer at @Model.CameraUrl. Is the Pi on and connected to this laptop?</p>
+                    <img src="@Model.StreamUrl" alt="No live view, is Miko on and connected?">
                 }
             </div>
         </div>
@@ -62,8 +59,9 @@ else
                 </div>
                 @if (!string.IsNullOrEmpty(Model.CameraUrl))
                 {
-                    <p id="sharp-hint">Connecting to Miko...</p>
-                    <button class="button button-secondary" onclick="camera('/sharpness/reset')">New sample</button>
+                    <p id="sharp-hint"></p>
+                    @* forgets the sharpest picture so far, for a new sample or a new spot on the slide *@
+                    <button class="button button-secondary" onclick="newSample()">New sample</button>
                 }
             </div>
 
@@ -71,9 +69,8 @@ else
             {
                 <div class="card stack">
                     <h2>Light</h2>
-                    <p>On an empty, bright part of the slide: lock the light first, then focus.</p>
+                    <p>Lock the light on an empty, bright part of the slide first, then focus.</p>
                     <button id="lock" class="button button-secondary" onclick="toggleLock()">Lock light</button>
-                    <button class="button button-secondary" onclick="calibrate()">Calibrate colour</button>
                 </div>
             }
 
@@ -113,57 +110,78 @@ else
 
     @if (!string.IsNullOrEmpty(Model.CameraUrl))
     {
-        @* the browser talks to the Pi itself, like the live view. the Pi allows that (CORS open in stream.py) *@
-        <script>
-            const cameraUrl = "@Model.CameraUrl";
-            let locked = false;
+        @* TEMP: test block for the pi camera, remove before the showcase.
+           every button calls one address on the pi and shows what comes back *@
+        <div class="card stack test-tape">
+            <h2>TEST ONLY: Pi camera</h2>
+            <div class="test-buttons">
+                <button class="button" onclick="test('GET', '/info')">Info</button>
+                <button class="button" onclick="test('GET', '/sharpness')">Sharpness</button>
+                <button class="button" onclick="test('POST', '/sharpness/reset')">New sample</button>
+                <button class="button" onclick="test('POST', '/lock')">Lock light</button>
+                <button class="button" onclick="test('POST', '/unlock')">Unlock light</button>
+                <button class="button" onclick="test('POST', '/calibrate')">Calibrate colour</button>
+                <a class="button" href="@Model.CameraUrl/photo.jpg" target="_blank">Photo</a>
+                <a class="button" href="@Model.CameraUrl/still.jpg" target="_blank">Full photo</a>
+            </div>
+            <pre id="test-answer">press a button</pre>
+        </div>
 
-            function camera(path) {
-                return fetch(cameraUrl + path, { method: "POST" }).then(r => r.json());
+        @* the browser talks to the pi itself, same as the live view. the pi allows that (CORS in stream.py) *@
+        <script>
+            const pi = "@Model.CameraUrl";
+
+            // test block: call one address and show the answer as text
+            async function test(method, path) {
+                const answer = document.getElementById("test-answer");
+                answer.textContent = method + " " + path + " ...";
+                try {
+                    const response = await fetch(pi + path, { method: method });
+                    answer.textContent = method + " " + path + " -> " + response.status + "\n" + await response.text();
+                } catch (error) {
+                    answer.textContent = method + " " + path + " -> no answer from the pi (" + error.message + ")";
+                }
             }
+
+            // sharpness bar: ask the pi twice a second
+            async function showSharpness() {
+                const hint = document.getElementById("sharp-hint");
+                try {
+                    const answer = await fetch(pi + "/sharpness").then(r => r.json());
+                    document.getElementById("sharp-fill").style.width = (answer.score * 100) + "%";
+                    hint.textContent = answer.hint;
+                } catch {
+                    hint.textContent = "no microscope";
+                }
+            }
+            setInterval(showSharpness, 500);
+
+            function newSample() {
+                fetch(pi + "/sharpness/reset", { method: "POST" });
+            }
+
+            // lock button: the pi remembers if its locked, we just show it and switch it
+            let locked = false;
 
             function showLock() {
                 document.getElementById("lock").textContent = locked ? "Unlock light" : "Lock light";
             }
 
             async function toggleLock() {
-                await camera(locked ? "/unlock" : "/lock");
-                locked = !locked;
+                const button = document.getElementById("lock");
+                button.disabled = true; // locking takes 1 to 3 seconds, dont click twice
+                try {
+                    await fetch(pi + (locked ? "/unlock" : "/lock"), { method: "POST" });
+                    locked = !locked;
+                } catch {
+                    alert("Miko didn't answer, the light is not locked");
+                }
+                button.disabled = false;
                 showLock();
             }
 
-            async function calibrate() {
-                if (!confirm("Only on an empty, bright part of the slide. Takes a few seconds. Go?")) return;
-                const answer = await camera("/calibrate");
-                alert("Done. Now: " + answer.next);
-            }
-
-            async function updateSharpness() {
-                const hint = document.getElementById("sharp-hint");
-                try {
-                    const answer = await fetch(cameraUrl + "/sharpness").then(r => r.json());
-                    const fill = document.getElementById("sharp-fill");
-                    fill.style.width = (answer.score * 100) + "%";
-                    // same colours as the pi's own page: green = sharp, yellow = close, red = blurry
-                    const sharp = answer.score >= 0.95 && answer.passed_peak;
-                    fill.style.background = sharp ? "var(--color-primary)"
-                        : answer.score >= 0.7 ? "var(--color-unsure)" : "var(--color-dead)";
-                    hint.textContent = answer.hint;
-                    // the pi answers again but the stream gave up earlier: load it again
-                    const live = document.getElementById("live-img");
-                    if (live.hidden) {
-                        live.hidden = false;
-                        document.getElementById("live-off").hidden = true;
-                        live.src = "@Model.StreamUrl" + "?t=" + Date.now(); // new address so the browser doesn't reuse the failed one
-                    }
-                } catch {
-                    hint.textContent = "No microscope. Is the Pi on and connected?";
-                }
-            }
-
-            setInterval(updateSharpness, 300);
-            // someone else may have locked it already, start the button the right way round
-            fetch(cameraUrl + "/info").then(r => r.json()).then(answer => { locked = answer.locked; showLock(); });
+            // someone may have locked it already, start the button the right way round
+            fetch(pi + "/info").then(r => r.json()).then(answer => { locked = answer.locked; showLock(); }).catch(() => {});
         </script>
     }
 }

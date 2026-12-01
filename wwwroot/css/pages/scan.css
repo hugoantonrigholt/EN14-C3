@@ -49,6 +49,25 @@
     border-radius: 12px;
 }
 
+/* TEMP: the pi camera test block, remove together with it before the showcase.
+   red and white stripes like barrier tape, so nobody thinks it's part of the real page */
+.test-tape {
+    border: 10px solid;
+    border-image: repeating-linear-gradient(45deg, #E24A4A 0 15px, #FFFFFF 15px 30px) 10;
+}
+
+.test-buttons {
+    display: flex;
+    flex-wrap: wrap; /* buttons go to the next line when they don't fit */
+    gap: 8px;
+}
+
+.test-tape pre {
+    white-space: pre-wrap; /* long json wraps instead of going off the card */
+    max-height: 200px;
+    overflow: auto;
+}
+
 @media (max-width: 800px) {
     .scan-side {
         width: auto;

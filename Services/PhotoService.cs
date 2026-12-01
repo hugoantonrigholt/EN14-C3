@@ -42,7 +42,7 @@ public class PhotoService
         if (lens == null) return new TakePhotoResult(TakePhotoStatus.LensNotFound);
 
         // 1. get the photo (test folder now, the Pi later)
-        (byte[] Bytes, string Extension) photo;
+        (byte[] Bytes, string Extension, double Sharpness) photo;
         try
         {
             photo = await _source.TakePhotoAsync(ct);
@@ -64,7 +64,7 @@ public class PhotoService
             SampleId = sampleId,
             LensId = lensId,
             PhotoFile = fileName,
-            Sharpness = 0, // TODO: someone has to calculate this
+            Sharpness = photo.Sharpness, // measured on the Pi, 0 in test mode
             TakenAt = DateTime.UtcNow
         };
 

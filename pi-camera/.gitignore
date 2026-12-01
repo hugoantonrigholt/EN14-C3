@@ -4,3 +4,5 @@ __pycache__/
 
 # the camera lock of one pi, made by /lock
 pi/lock.json
+# the colour correction of one microscope, made by /calibrate
+pi/miko_imx219_noir.json
