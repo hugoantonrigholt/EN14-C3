@@ -10,15 +10,17 @@ public class ScanController : AppController
 {
     private readonly MikoContext _db;
     private readonly PhotoService _photos;
-    private readonly PiUpdater _piUpdater;
+    private readonly PiSetup _piSetup;
     private readonly IConfiguration _config;
+    private readonly IWebHostEnvironment _env;
 
-    public ScanController(MikoContext db, PhotoService photos, PiUpdater piUpdater, IConfiguration config)
+    public ScanController(MikoContext db, PhotoService photos, PiSetup piSetup, IConfiguration config, IWebHostEnvironment env)
     {
         _db = db;
         _photos = photos;
-        _piUpdater = piUpdater;
+        _piSetup = piSetup;
         _config = config;
+        _env = env;
     }
 
     // /Scan            -> the newest sample of the user
@@ -32,13 +34,15 @@ public class ScanController : AppController
         // the browser talks to the Pi itself (live view, sharpness, lock). The page finds out
         // by itself if Miko is connected, so there is no setting to change per laptop
         model.CameraUrl = (_config["Camera:PiBaseUrl"] ?? "").TrimEnd('/');
-        model.StreamUrl = model.CameraUrl + (_config["Camera:StreamPath"] ?? "/stream");
-        model.PiCodeVersion = _piUpdater.LocalVersion();
 
         model.Lenses = await _db.Lenses
             .OrderBy(l => l.Magnification)
             .Select(l => new LensOption(l.LensId, l.Name, l.Magnification))
             .ToListAsync();
+
+        // nothing to scan yet: give a new user a first dataset and sample, so Scan always works
+        if (!await _db.Samples.AnyAsync(s => s.Dataset.UserId == userId))
+            await DbInitializer.CreateStarterSampleAsync(_db, userId);
 
         var samples = _db.Samples.Include(s => s.Dataset).Where(s => s.Dataset.UserId == userId);
         var sample = sampleId != null
@@ -59,8 +63,11 @@ public class ScanController : AppController
             .OrderByDescending(p => p.TakenAt)
             .Select(p => new { p.PhotoId, p.PhotoFile, p.Sharpness, p.TakenAt, p.LensId, CellCount = p.Cells.Count })
             .ToListAsync();
+        // FileExists: the database can know a photo whose file isn't on this laptop (repo cloned again)
+        var photoFolder = Path.Combine(_env.ContentRootPath, "wwwroot", "photos");
         model.Photos = photos
-            .Select(p => new PhotoThumbViewModel(p.PhotoId, "/photos/" + p.PhotoFile, p.Sharpness, p.TakenAt, p.CellCount))
+            .Select(p => new PhotoThumbViewModel(p.PhotoId, "/photos/" + p.PhotoFile, p.Sharpness, p.TakenAt, p.CellCount,
+                System.IO.File.Exists(Path.Combine(photoFolder, p.PhotoFile))))   // System.IO: in a controller File() means "send a file"
             .ToList();
         model.Sharpness = model.Photos.FirstOrDefault()?.Sharpness ?? 0;
 
@@ -90,11 +97,12 @@ public class ScanController : AppController
         return RedirectToAction(nameof(Index), new { sampleId });   // stay on Scan
     }
 
-    // the "Update Pi" button: sends this laptop's pi-camera/pi/stream.py to the Pi, which restarts with it
+    // the "Set up Miko" button: copies the camera code to the Pi and turns it on (see Services/PiSetup.cs).
+    // the password is only used for this one login, it isn't saved anywhere
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdatePi(int sampleId, CancellationToken ct)
+    public IActionResult SetupMiko(int sampleId, string username, string password)
     {
-        var (ok, message) = await _piUpdater.SendCodeAsync(ct);
+        var (ok, message) = _piSetup.Run(username, password);
         TempData[ok ? "Info" : "Error"] = message;
         return RedirectToAction(nameof(Index), new { sampleId });
     }

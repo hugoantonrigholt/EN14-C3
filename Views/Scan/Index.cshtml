@@ -15,7 +15,7 @@
 </div>
 <p class="tip">💡<span class="tip-label">Tip:</span> Turn the focus knob slowly until the bar turns green, then press Take Photo.</p>
 
-@* messages from ScanController.TakePhoto and UpdatePi *@
+@* messages from ScanController.TakePhoto *@
 @if (TempData["Error"] is string error)
 {
     <p class="tip">⚠️ @error</p>
@@ -57,7 +57,7 @@ else
             </div>
 
             @* posts to ScanController.TakePhoto, then comes back to this page *@
-            <form method="post" asp-controller="Scan" asp-action="TakePhoto" class="stack">
+            <form method="post" asp-controller="Scan" asp-action="TakePhoto" class="stack" onsubmit="takingPhoto()">
                 <input type="hidden" name="sampleId" value="@Model.SampleId">
                 @* the script sets this to true when there is no microscope: then the photo comes from TestPhotos *@
                 <input type="hidden" name="testPhoto" id="test-photo" value="false">
@@ -70,7 +70,7 @@ else
                         }
                     </select>
                 </label>
-                <button type="submit" id="take-photo" class="button button-primary"><img class="icon" src="~/images/icons/scan.svg" alt=""> <span id="take-photo-text">Take a photo</span></button>
+                <button type="submit" id="take-photo" class="button button-primary" disabled><img class="icon" src="~/images/icons/scan.svg" alt=""> <span id="take-photo-text">Take a photo</span></button>
                 <p id="lock-warning" hidden>The light isn't locked, so photos of different samples can differ in brightness.</p>
             </form>
 
@@ -80,16 +80,23 @@ else
                 <div class="info-row"><span>Camera</span><b id="m-camera">-</b></div>
                 <div class="info-row"><span>Light</span><b id="m-light">-</b></div>
                 <div class="info-row"><span>Colour</span><b id="m-colour">-</b></div>
-                <div class="info-row"><span>Pi code</span><b id="m-code">-</b></div>
                 <p id="m-message"></p>
-                @* lock on an empty, bright part of the slide: then every sample gets the same light *@
+                @* both on an empty, bright part of the slide: lock = same light for every sample,
+                   calibrate = same colour from the middle to the corners (once per microscope) *@
                 <button id="lock" class="button button-secondary" onclick="toggleLock()" hidden>Lock light</button>
                 <button id="calibrate" class="button button-secondary" onclick="calibrate()" hidden>Calibrate colour</button>
-                @* posts to ScanController.UpdatePi, which sends this laptop's pi-camera/pi/stream.py to the Pi *@
-                <form method="post" asp-controller="Scan" asp-action="UpdatePi" id="update-pi" hidden>
-                    <input type="hidden" name="sampleId" value="@Model.SampleId">
-                    <button type="submit" class="button button-secondary">Update Pi</button>
-                </form>
+
+                @* posts to ScanController.SetupMiko: copies pi-camera/pi to the Pi and turns the camera on *@
+                <details>
+                    <summary>Set up Miko</summary>
+                    <form method="post" asp-controller="Scan" asp-action="SetupMiko" class="stack">
+                        <p>For a new SD card, or after changing the camera code. Miko and this laptop on the same hotspot. Takes about 10 seconds.</p>
+                        <input type="hidden" name="sampleId" value="@Model.SampleId">
+                        <label class="field">Pi username <input name="username" required autocomplete="off"></label>
+                        <label class="field">Pi password <input name="password" type="password" required autocomplete="off"></label>
+                        <button type="submit" class="button button-secondary">Set up Miko</button>
+                    </form>
+                </details>
             </div>
 
             <div class="card stack fill">
@@ -111,20 +118,68 @@ else
                 @* a click opens the photo on the Label page *@
                 <a asp-controller="Label" asp-action="Index" asp-route-photoId="@p.PhotoId">
                     <div class="thumb">
-                        <img src="@p.PhotoUrl" alt="Photo taken on @p.TakenAt.ToString("dd-MM-yyyy HH:mm")"
-                             style="width: 100%; height: 100%; object-fit: cover">
+                        @if (p.FileExists)
+                        {
+                            <img src="@p.PhotoUrl" alt="Photo taken on @p.TakenAt.ToString("dd-MM-yyyy HH:mm")"
+                                 style="width: 100%; height: 100%; object-fit: cover">
+                        }
+                        else
+                        {
+                            @* the database has this photo, but its file isn't in wwwroot/photos on this laptop *@
+                            <p class="thumb-missing">file not on this laptop</p>
+                        }
                     </div>
                 </a>
             }
         </div>
     </div>
 
+    @* TEMP: test board for the camera, remove before the showcase (also its script part and the css).
+       every slider sends its value to the Pi's /set, the buttons call one address each *@
+    @* it floats in the corner of the screen, so the live view stays in sight while you move a slider.
+       click the title to fold it away *@
+    <details class="card test-tape" open>
+        <summary>TEST BOARD: camera values</summary>
+        <div class="stack">
+        <p>Sliders work on the live view and on the next photo. They are gone after Miko restarts. "Auto" gives exposure and colour back to the camera.</p>
+        <div class="test-grid">
+            <label>Exposure <b id="v-ExposureTime"></b> ms
+                <input type="range" min="0.1" max="33" step="0.1" value="10" data-control="ExposureTime" data-scale="1000"></label>
+            <label>Gain <b id="v-AnalogueGain"></b> x
+                <input type="range" min="1" max="8" step="0.1" value="1" data-control="AnalogueGain"></label>
+            <label>Red gain <b id="v-red"></b>
+                <input type="range" min="0.5" max="4" step="0.01" value="1.5" id="red" data-control="ColourGains"></label>
+            <label>Blue gain <b id="v-blue"></b>
+                <input type="range" min="0.5" max="4" step="0.01" value="1.5" id="blue" data-control="ColourGains"></label>
+            <label>Brightness <b id="v-Brightness"></b>
+                <input type="range" min="-1" max="1" step="0.05" value="0" data-control="Brightness"></label>
+            <label>Contrast <b id="v-Contrast"></b>
+                <input type="range" min="0" max="2" step="0.05" value="1" data-control="Contrast"></label>
+            <label>Saturation <b id="v-Saturation"></b>
+                <input type="range" min="0" max="2" step="0.05" value="1" data-control="Saturation"></label>
+            <label>Sharpening <b id="v-Sharpness"></b>
+                <input type="range" min="0" max="4" step="0.1" value="1" data-control="Sharpness"></label>
+        </div>
+        <div class="test-buttons">
+            <button class="button" onclick="board('/unlock')">Auto</button>
+            <button class="button" onclick="board('/lock')">Lock light</button>
+            <button class="button" onclick="resetAll()">Reset</button>
+            <button class="button" onclick="board('/calibrate')">Calibrate colour</button>
+            <button class="button" onclick="board('/uncalibrate')">Remove calibration</button>
+            <button class="button" onclick="board('/sharpness/reset')">New sample</button>
+            <a class="button" href="@Model.CameraUrl/still.jpg" target="_blank">Full photo</a>
+        </div>
+        <pre id="board-info"></pre>
+        <pre id="board-answer">move a slider or press a button</pre>
+        </div>
+    </details>
+
     @* the browser talks to the Pi itself, same as the live view. the Pi allows that (CORS in stream.py) *@
     <script>
         const pi = "@Model.CameraUrl";
-        const streamUrl = "@Model.StreamUrl";
-        const laptopCode = "@Model.PiCodeVersion";  // fingerprint of this laptop's stream.py
-        let cameraWorks = false;
+        let lastInfo = null;   // the pi's last answer to /info, the test board shows it too
+        let connected = false;
+        let cameraOk = false;  // ok = the pi got a picture from the camera in the last 3 seconds
         let locked = false;
 
         function show(id, visible) {
@@ -139,65 +194,67 @@ else
             return fetch(pi + path, { method: "POST" }).then(r => r.json());
         }
 
-        // every 3 seconds: is Miko there, and how is it doing. the whole page follows from the answer
+        // every second: is Miko there, and how is it doing. the whole page follows from the answer
         async function checkMiko() {
             let info = null;
+            let why = "";
             try {
-                info = await fetch(pi + "/info", { signal: AbortSignal.timeout(2000) }).then(r => r.json());
-            } catch {
-                // no answer within 2 seconds = not connected (or switched off)
+                // 4 s: on windows the first lookup of a .local name can take a few seconds
+                info = await fetch(pi + "/info", { signal: AbortSignal.timeout(4000) }).then(r => r.json());
+            } catch (error) {
+                // timeout = nothing answered at all. "failed to fetch" = the name wasn't found or the server refused
+                why = error.name === "TimeoutError" ? "no answer in 4 seconds" : "it refused or wasn't found";
             }
-            const connected = info !== null;
-            cameraWorks = connected && info.ok;
+            lastInfo = info;
+            connected = info !== null;
             locked = connected && info.locked;
+            cameraOk = connected && info.ok;
 
-            // live view: only ask for the stream when the camera works, otherwise say why there is none
+            // live view: start the stream when the camera works, otherwise say why there is none
             const live = document.getElementById("live-img");
-            if (cameraWorks && live.hidden) {
-                live.src = streamUrl + "?t=" + Date.now();  // new address, so the browser doesn't reuse a failed one
+            if (cameraOk && live.hidden) {
+                live.src = pi + "/stream?t=" + Date.now();  // new address, so the browser doesn't reuse a failed one
             }
-            if (!cameraWorks) {
-                live.removeAttribute("src");  // stops the old stream
+            if (!cameraOk) {
+                live.removeAttribute("src");
             }
-            show("live-img", cameraWorks);
-            show("live-message", !cameraWorks);
             if (!connected) {
-                setText("live-message", "No microscope connected. Photos come from the TestPhotos folder.");
-            } else if (!info.ok) {
-                setText("live-message", "Miko is on, but its camera doesn't work yet: " + (info.camera_error || "starting"));
+                setText("live-message", "No microscope connected (" + pi + ": " + why + "). Photos come from the TestPhotos folder.");
+            } else if (!cameraOk) {
+                setText("live-message", "Miko is on, but its camera isn't working yet: " + (info.camera_error || "starting"));
             }
+            show("live-img", cameraOk);
+            show("live-message", !cameraOk);
 
-            // take a photo: a real one, a test one, or none when the camera is broken
+            // take a photo: a real one from Miko, or a test one from the TestPhotos folder
             document.getElementById("test-photo").value = connected ? "false" : "true";
             setText("take-photo-text", connected ? "Take a photo" : "Take a test photo");
-            document.getElementById("take-photo").disabled = connected && !info.ok;
-            show("lock-warning", cameraWorks && !locked);
+            // off until the first check (otherwise a fast click asks the pi before we know it's there),
+            // and off while miko is there but its camera isn't working
+            document.getElementById("take-photo").disabled = connected && !cameraOk;
+            show("lock-warning", connected && !locked);
 
             // microscope card
             setText("m-connected", connected ? "yes" : "no");
-            setText("m-camera", !connected ? "-" : info.ok ? "works" : (info.camera_error || "starting"));
+            setText("m-camera", !connected ? "-" : cameraOk ? "works" : (info.camera_error || "starting"));
             setText("m-light", !connected ? "-" : locked ? "locked" : "not locked");
             setText("m-colour", !connected ? "-" : info.calibrated_at ? "calibrated " + info.calibrated_at.replace("T", " ") : "not calibrated");
-            let code = "-";
-            if (connected && !info.version) code = "too old for Update Pi";
-            else if (connected) code = info.version === laptopCode ? "same as this laptop" : "different from this laptop";
-            setText("m-code", code);
-            show("update-pi", connected && info.version && info.version !== laptopCode);
 
-            show("new-sample", cameraWorks);
-            show("lock", cameraWorks);
+            show("new-sample", cameraOk);
+            show("lock", cameraOk);
             setText("lock", locked ? "Unlock light" : "Lock light");
-            show("calibrate", cameraWorks);
+            show("calibrate", cameraOk);
+            showBoardInfo();
         }
 
-        // sharpness bar: asks the Pi twice a second, only while the camera works
+        // sharpness bar: asks the Pi 5 times a second while its camera works
         async function showSharpness() {
-            if (!cameraWorks) {
+            if (!cameraOk) {
                 setText("sharp-hint", "");
                 return;
             }
             try {
-                const answer = await fetch(pi + "/sharpness").then(r => r.json());
+                const answer = await fetch(pi + "/sharpness", { signal: AbortSignal.timeout(2000) }).then(r => r.json());
                 document.getElementById("sharp-fill").style.width = (answer.score * 100) + "%";
                 setText("sharp-hint", answer.hint);
             } catch {
@@ -205,16 +262,22 @@ else
             }
         }
 
+        // asks the Pi to do something and gives back the sentence to show under the buttons
+        async function askMiko(path) {
+            try {
+                const answer = await post(path);
+                // the pi answers ok: false with the reason when it couldn't do it
+                return answer.ok === false ? "Miko couldn't do it: " + answer.error : (answer.message || "");
+            } catch {
+                return "Miko didn't answer, nothing changed.";
+            }
+        }
+
         async function toggleLock() {
             const button = document.getElementById("lock");
             button.disabled = true;  // locking takes 1 to 3 seconds, dont click twice
             setText("m-message", locked ? "Unlocking..." : "Locking on the empty part of the slide...");
-            try {
-                await post(locked ? "/unlock" : "/lock");
-                setText("m-message", "");
-            } catch {
-                setText("m-message", "Miko didn't answer, nothing changed.");
-            }
+            setText("m-message", await askMiko(locked ? "/unlock" : "/lock"));
             button.disabled = false;
             checkMiko();
         }
@@ -222,16 +285,94 @@ else
         async function calibrate() {
             if (!confirm("Only on an empty, bright part of the slide. Miko restarts afterwards. Go?")) return;
             setText("m-message", "Calibrating, this takes a few seconds...");
+            setText("m-message", await askMiko("/calibrate"));
+        }
+
+        // ---------- TEMP: test board ----------
+        function boardSay(what, answer) {
+            setText("board-answer", what + "\n" + JSON.stringify(answer, null, 1));
+        }
+
+        async function board(path) {
             try {
-                const answer = await post("/calibrate");
-                setText("m-message", answer.message || answer.error);
-            } catch {
-                setText("m-message", "Miko didn't answer, nothing changed.");
+                boardSay("POST " + path, await post(path));
+            } catch (error) {
+                boardSay("POST " + path, "no answer from the pi");
+            }
+            checkMiko();
+        }
+
+        // sends values to /set. as plain text, json with its own content type makes the browser ask permission first
+        async function setValues(values) {
+            try {
+                const answer = await fetch(pi + "/set", { method: "POST", body: JSON.stringify(values) }).then(r => r.json());
+                boardSay("POST /set " + JSON.stringify(values), answer);
+            } catch (error) {
+                boardSay("POST /set", "no answer from the pi");
             }
         }
 
+        function sliderChanged(slider) {
+            const name = slider.dataset.control;
+            if (name === "ColourGains") {
+                // red and blue always go together
+                const red = Number(document.getElementById("red").value);
+                const blue = Number(document.getElementById("blue").value);
+                setValues({ ColourGains: [red, blue] });
+            } else {
+                // data-scale: the exposure slider is in ms, the camera wants microseconds
+                setValues({ [name]: Number(slider.value) * Number(slider.dataset.scale || 1) });
+            }
+        }
+
+        function showSliderValues() {
+            for (const slider of document.querySelectorAll("[data-control]")) {
+                const label = slider.id ? "v-" + slider.id : "v-" + slider.dataset.control;
+                setText(label, slider.value);
+            }
+        }
+
+        // everything back to how the page loaded: sliders in their start position, picture values
+        // back to normal, and exposure and colour back to automatic
+        async function resetAll() {
+            for (const slider of document.querySelectorAll("[data-control]")) {
+                slider.value = slider.defaultValue;  // defaultValue = the value="" written in the html
+            }
+            showSliderValues();
+            await setValues({ Brightness: 0, Contrast: 1, Saturation: 1, Sharpness: 1 });
+            await board("/unlock");
+        }
+
+        for (const slider of document.querySelectorAll("[data-control]")) {
+            slider.addEventListener("input", showSliderValues);                // number follows while dragging
+            slider.addEventListener("change", () => sliderChanged(slider));     // sent when you let go
+        }
+        showSliderValues();
+
+        // what the camera really uses right now, from the answer checkMiko already has
+        function showBoardInfo() {
+            if (!lastInfo || !lastInfo.exposure_us) return;
+            setText("board-info", "now: exposure " + (lastInfo.exposure_us / 1000).toFixed(1) + " ms, gain " +
+                Number(lastInfo.analogue_gain).toFixed(2) + ", colour gains " + JSON.stringify(lastInfo.colour_gains) +
+                ", locked " + lastInfo.locked + ", calibrated " + lastInfo.calibrated);
+        }
+        // ---------- end of the test board ----------
+
         checkMiko();
-        setInterval(checkMiko, 3000);
-        setInterval(showSharpness, 500);
+        // the full photo stops the live view for a second or two. say so, then it doesn't look frozen
+        function takingPhoto() {
+            clearInterval(checkTimer);  // otherwise the next check puts the button text back
+            setText("take-photo-text", "Taking photo...");
+            document.getElementById("take-photo").disabled = true;
+        }
+
+        const checkTimer = setInterval(checkMiko, 1000);
+        // the pi measures 5 times a second, so ask just as often. the next ask starts 0.2 s after
+        // the last answer came in, so slow answers can't pile up
+        async function sharpnessLoop() {
+            await showSharpness();
+            setTimeout(sharpnessLoop, 200);
+        }
+        sharpnessLoop();
     </script>
 }
