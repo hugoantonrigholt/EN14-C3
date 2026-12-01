@@ -75,7 +75,7 @@ Leave the terminal running while you work. Save a `.cshtml` or `.css` file (Ctrl
 
 What to do in the pages themselves is in [FRONTEND.md](FRONTEND.md).
 
-**The camera needs no setting.** The Scan page looks for Miko by itself. With Miko connected (the Ethernet cable or the same hotspot) you get the live view, the focus bar and real photos. Without it the page says "No microscope connected" and **Take a test photo** uses a picture from the `TestPhotos` folder, so you can work on the pages anywhere. Setting up the Pi itself is in [pi-camera/SETUP.md](pi-camera/SETUP.md).
+**The camera needs no setting.** The Scan page looks for Miko by itself. With Miko connected (the Ethernet cable or the same hotspot) you get the live view, the focus bar and real photos. Without it the page says "No microscope connected" and **Take a test photo** uses a picture from the `TestPhotos` folder, so you can work on the pages anywhere. A new Pi gets set up from the Scan page too (**Set up Miko**), see [pi-camera/SETUP.md](pi-camera/SETUP.md).
 
 ## 4. Every time you work on it
 
@@ -85,24 +85,11 @@ What to do in the pages themselves is in [FRONTEND.md](FRONTEND.md).
 
 Commit small and often, not once at the end of the week.
 
-## 5. The database (not needed for the pages yet)
+## 5. The database
 
-The pages run without it. You only need it once the pages show real data, and it only works on Windows.
+Nothing to install. The database is one file, `miko.db` (SQLite), in the project folder. `dotnet watch` makes it the first time, with the lenses (20x, 40x, 100x), the labels, the base model and an account `user` / `password`. Works the same on Windows and Mac.
 
-1. Install **SQL Server Express LocalDB**: go to [microsoft.com/sql-server/sql-server-downloads](https://www.microsoft.com/sql-server/sql-server-downloads), download **Express** and choose **LocalDB** in the installer. Check it in PowerShell with `sqllocaldb info`, it should say `MSSQLLocalDB`.
-2. In the VS Code terminal, install the database tool once:
-
-   ```
-   dotnet tool install --global dotnet-ef
-   ```
-
-3. Make the Miko database:
-
-   ```
-   dotnet ef database update
-   ```
-
-**Mac:** LocalDB doesn't exist on a Mac. Ask Marcos, it needs SQL Server in Docker and a different connection string.
+Each laptop has its own `miko.db`; it isn't in git. To start empty, stop `dotnet watch`, delete `miko.db` and start again. Do the same after someone changes the models in `Models/`, because the file is only made once.
 
 ## When something goes wrong
 
