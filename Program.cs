@@ -8,14 +8,16 @@ var builder = WebApplication.CreateBuilder(args);
 
 // database (the connection string is called "Miko" in appsettings.json)
 builder.Services.AddDbContext<MikoContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("Miko")));
+    options.UseSqlite(builder.Configuration.GetConnectionString("Miko")));
 
 // login with a cookie
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o => o.LoginPath = "/Account/SignIn");
 
-// MVC pages + API controllers; every action needs login unless it has [AllowAnonymous]
-builder.Services.AddControllersWithViews(o => o.Filters.Add(new AuthorizeFilter()));
+// MVC pages + API controllers
+// TEMP: login check off. turn it back on = swap these two lines (every action then needs login unless it has [AllowAnonymous])
+// builder.Services.AddControllersWithViews(o => o.Filters.Add(new AuthorizeFilter()));
+builder.Services.AddControllersWithViews();
 
 // where photos come from: the Pi camera, or the TestPhotos folder when no microscope is connected.
 // both are always there, the Scan page picks per photo (see PhotoService.TakeAsync)
@@ -27,12 +29,8 @@ builder.Services.AddHttpClient<PiPhotoSource>(c =>
 });
 builder.Services.AddScoped<TestFolderPhotoSource>();
 
-// the Update Pi button: sends pi-camera/pi/stream.py to the Pi
-builder.Services.AddHttpClient<PiUpdater>(c =>
-{
-    c.BaseAddress = piAddress;
-    c.Timeout = TimeSpan.FromSeconds(10);
-});
+// the "Set up Miko" button: copies pi-camera/pi to the Pi over ssh and turns the camera server on
+builder.Services.AddScoped<PiSetup>();
 
 // the "take a photo" logic, used by the API and by the Scan page
 builder.Services.AddScoped<PhotoService>();
@@ -49,6 +47,13 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
+
+// sets up the database by itself: makes it, adds new migrations, adds lenses, labels and the base model when empty
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<MikoContext>();
+    DbInitializer.Run(db, app.Environment, app.Logger);
+}
 
 if (app.Environment.IsDevelopment())
 {
