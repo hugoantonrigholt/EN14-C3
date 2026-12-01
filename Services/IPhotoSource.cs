@@ -13,13 +13,9 @@ public class TestFolderPhotoSource : IPhotoSource
     private static readonly string[] Allowed = { ".jpg", ".jpeg", ".png" };
     private readonly string _folder;
 
-    public TestFolderPhotoSource(IConfiguration config, IWebHostEnvironment env)
+    public TestFolderPhotoSource(IWebHostEnvironment env)
     {
-        var configured = config["Camera:TestFolder"] ?? "TestPhotos";
-        // a relative path is relative to the project folder
-        _folder = Path.IsPathRooted(configured)
-            ? configured
-            : Path.Combine(env.ContentRootPath, configured);
+        _folder = Path.Combine(env.ContentRootPath, "TestPhotos");   // the folder in the project
     }
 
     public async Task<(byte[] Bytes, string Extension, double Sharpness)> TakePhotoAsync(CancellationToken ct = default)

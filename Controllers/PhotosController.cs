@@ -20,7 +20,8 @@ public class PhotosController : ControllerBase
     [HttpPost("take")]
     public async Task<ActionResult<PhotoDto>> Take(TakePhotoRequest request, CancellationToken ct)
     {
-        var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        // TEMP: login check is off (Program.cs), nobody signed in = user 1
+        var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "1");
         var result = await _photos.TakeAsync(userId, request.SampleId, request.LensId, request.TestPhoto, ct);
 
         if (result.Status == TakePhotoStatus.Ok)

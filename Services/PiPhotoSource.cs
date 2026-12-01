@@ -1,23 +1,21 @@
 namespace Mikos_Lab.Services;
 
-// Takes the photo from the Pi camera: asks the Pi for one still picture (GET <PiBaseUrl><CapturePath>).
+// Takes the photo from the Pi camera: asks the Pi for one still picture (GET <PiBaseUrl>/still.jpg).
 // The live view is not handled here: the browser shows the stream itself (see Scan/Index.cshtml).
 public class PiPhotoSource : IPhotoSource
 {
     private readonly HttpClient _http;   // its BaseAddress is Camera:PiBaseUrl (see Program.cs)
-    private readonly string _capturePath;
 
-    public PiPhotoSource(HttpClient http, IConfiguration config)
+    public PiPhotoSource(HttpClient http)
     {
         _http = http;
-        _capturePath = config["Camera:CapturePath"] ?? "/still.jpg";   // the full size photo, see pi-camera/README.md
     }
 
     public async Task<(byte[] Bytes, string Extension, double Sharpness)> TakePhotoAsync(CancellationToken ct = default)
     {
         try
         {
-            using var response = await _http.GetAsync(_capturePath, ct);
+            using var response = await _http.GetAsync("/still.jpg", ct);   // the full size photo, see pi-camera/README.md
             response.EnsureSuccessStatusCode();
 
             var bytes = await response.Content.ReadAsByteArrayAsync(ct);
