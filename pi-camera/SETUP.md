@@ -51,10 +51,10 @@ Always plug the ribbon in with the Pi switched off.
 3. On the laptop, in PowerShell:
 
 ```bash
-ssh yourname@miko.local
+ssh user@miko.local
 ```
 
-`yourname` is the username from step 2. Type `yes` the first time. The password does not show while you type.
+`user` is the username from step 2. Type `yes` the first time. The password does not show while you type.
 
 4. Check the camera:
 
@@ -76,7 +76,7 @@ sudo apt install -y python3-flask python3-picamera2
 In a **normal** PowerShell window on the laptop (not inside the ssh session), go to the folder that holds `pi-camera` and copy it over:
 
 ```bash
-scp -r pi-camera yourname@miko.local:~/
+scp -r pi-camera user@miko.local:~/
 ```
 
 If you get `stat local "pi-camera": No such file or directory`, PowerShell is in another folder (an admin window starts in `C:\WINDOWS\system32`). Use `cd` to go to the folder that contains `pi-camera` first.
@@ -103,7 +103,24 @@ sudo cp ~/pi-camera/pi/miko-camera.service /etc/systemd/system/
 sudo systemctl enable --now miko-camera
 ```
 
-Check it with `systemctl status miko-camera`. To stop it for good: `sudo systemctl disable --now miko-camera`. While the service runs, `python3 stream.py` by hand fails with "Address already in use", because the port is taken.
+Check it with `systemctl status miko-camera`. To stop it for good: `sudo systemctl disable --now miko-camera`. While the service runs, `python3 stream.py` by hand stops right away and says the server already runs, because the service has the port and the camera.
+
+**New code on the Pi.** Copy it over like in step 5, then restart the service so it loads the new version. Running `python3 stream.py` by hand does not replace the one that is already running.
+
+```bash
+sudo systemctl restart miko-camera
+journalctl -u miko-camera -n 30
+```
+
+The second line shows the last 30 lines it printed. Look for `Running on http://...:8000`; anything with `Error` in it is why it didn't start.
+
+**Which port is which.** These are three programs on two computers, so they don't get in each other's way:
+
+| Program | Runs on | Address |
+|---|---|---|
+| Camera server (`stream.py`) | the Pi | `http://miko.local:8000` |
+| ML service (`machine_learning/main.py`) | the laptop | `http://localhost:8000` |
+| Web app (`dotnet watch`) | the laptop | `http://localhost:5067` |
 
 ## 8. Turning it off
 
