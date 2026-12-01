@@ -1,7 +1,7 @@
 namespace Mikos_Lab.DTOs;
 
-// what the caller sends to POST /api/photos/take
-public record TakePhotoRequest(int SampleId, int LensId);
+// what the caller sends to POST /api/photos/take. TestPhoto = true takes one from the TestPhotos folder
+public record TakePhotoRequest(int SampleId, int LensId, bool TestPhoto = false);
 
 // what comes back. Analysed is false when the ML service could not be reached:
 // the photo is still saved, it just has no cells yet.

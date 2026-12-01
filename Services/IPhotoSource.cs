@@ -1,8 +1,7 @@
 namespace Mikos_Lab.Services;
 
-// Where a photo comes from. Today: a test folder. Later: the Pi camera.
-// The controller only knows this interface, so switching to the Pi means writing
-// one new class and changing one line in Program.cs.
+// Where a photo comes from: the Pi camera (PiPhotoSource) or the TestPhotos folder (below).
+// PhotoService picks one per photo, so the same code works with and without a microscope.
 public interface IPhotoSource
 {
     // Sharpness: 0 to 100, how sharp the picture was when it was taken. 0 = not known

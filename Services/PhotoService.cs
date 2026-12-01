@@ -14,24 +14,28 @@ public record TakePhotoResult(TakePhotoStatus Status, PhotoDto? Photo = null, st
 public class PhotoService
 {
     private readonly MikoContext _db;
-    private readonly IPhotoSource _source;
+    private readonly PiPhotoSource _pi;
+    private readonly TestFolderPhotoSource _testFolder;
     private readonly IMlClient _ml;
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<PhotoService> _logger;
 
     public PhotoService(
-        MikoContext db, IPhotoSource source, IMlClient ml,
+        MikoContext db, PiPhotoSource pi, TestFolderPhotoSource testFolder, IMlClient ml,
         IWebHostEnvironment env, ILogger<PhotoService> logger)
     {
         _db = db;
-        _source = source;
+        _pi = pi;
+        _testFolder = testFolder;
         _ml = ml;
         _env = env;
         _logger = logger;
     }
 
+    // testPhoto = true: no microscope connected, take a picture from the TestPhotos folder instead.
+    // The Scan page sets it; there is no silent fallback, so a real photo never turns into a test photo by itself.
     public async Task<TakePhotoResult> TakeAsync(
-        int userId, int sampleId, int lensId, CancellationToken ct = default)
+        int userId, int sampleId, int lensId, bool testPhoto = false, CancellationToken ct = default)
     {
         // the sample must belong to the signed-in user, and the lens must exist
         var sampleOk = await _db.Samples
@@ -41,11 +45,12 @@ public class PhotoService
         var lens = await _db.Lenses.FirstOrDefaultAsync(l => l.LensId == lensId, ct);
         if (lens == null) return new TakePhotoResult(TakePhotoStatus.LensNotFound);
 
-        // 1. get the photo (test folder now, the Pi later)
+        // 1. get the photo, from the Pi or from the test folder
+        IPhotoSource source = testPhoto ? _testFolder : _pi;
         (byte[] Bytes, string Extension, double Sharpness) photo;
         try
         {
-            photo = await _source.TakePhotoAsync(ct);
+            photo = await source.TakePhotoAsync(ct);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {

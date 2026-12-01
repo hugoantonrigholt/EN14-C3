@@ -17,19 +17,22 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 // MVC pages + API controllers; every action needs login unless it has [AllowAnonymous]
 builder.Services.AddControllersWithViews(o => o.Filters.Add(new AuthorizeFilter()));
 
-// where photos come from. Camera:Mode in appsettings.json: "Test" = the test folder, "Pi" = the Pi camera
-if (builder.Configuration["Camera:Mode"] == "Pi")
+// where photos come from: the Pi camera, or the TestPhotos folder when no microscope is connected.
+// both are always there, the Scan page picks per photo (see PhotoService.TakeAsync)
+var piAddress = new Uri(builder.Configuration["Camera:PiBaseUrl"]!);
+builder.Services.AddHttpClient<PiPhotoSource>(c =>
 {
-    builder.Services.AddHttpClient<IPhotoSource, PiPhotoSource>(c =>
-    {
-        c.BaseAddress = new Uri(builder.Configuration["Camera:PiBaseUrl"]!);
-        c.Timeout = TimeSpan.FromSeconds(15);
-    });
-}
-else
+    c.BaseAddress = piAddress;
+    c.Timeout = TimeSpan.FromSeconds(15);
+});
+builder.Services.AddScoped<TestFolderPhotoSource>();
+
+// the Update Pi button: sends pi-camera/pi/stream.py to the Pi
+builder.Services.AddHttpClient<PiUpdater>(c =>
 {
-    builder.Services.AddScoped<IPhotoSource, TestFolderPhotoSource>();
-}
+    c.BaseAddress = piAddress;
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
 
 // the "take a photo" logic, used by the API and by the Scan page
 builder.Services.AddScoped<PhotoService>();

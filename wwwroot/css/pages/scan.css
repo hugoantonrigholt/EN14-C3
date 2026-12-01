@@ -49,23 +49,24 @@
     border-radius: 12px;
 }
 
-/* TEMP: the pi camera test block, remove together with it before the showcase.
-   red and white stripes like barrier tape, so nobody thinks it's part of the real page */
-.test-tape {
-    border: 10px solid;
-    border-image: repeating-linear-gradient(45deg, #E24A4A 0 15px, #FFFFFF 15px 30px) 10;
+/* the message in the live box when there is no live view (no microscope, or its camera doesn't work) */
+.live p {
+    position: absolute;
+    top: 50%;
+    width: 100%;
+    padding: 0 24px;
+    transform: translateY(-50%); /* moves it up by half its own height, so it sits in the middle */
+    text-align: center;
 }
 
-.test-buttons {
-    display: flex;
-    flex-wrap: wrap; /* buttons go to the next line when they don't fit */
-    gap: 8px;
+.info-row b {
+    text-align: right; /* a long camera error wraps under itself instead of pushing the label away */
 }
 
-.test-tape pre {
-    white-space: pre-wrap; /* long json wraps instead of going off the card */
-    max-height: 200px;
-    overflow: auto;
+/* the script hides and shows things with the hidden attribute. .button sets display itself,
+   which would win over hidden, so this makes hidden always win on this page */
+[hidden] {
+    display: none !important;
 }
 
 @media (max-width: 800px) {

@@ -21,7 +21,7 @@ public class PhotosController : ControllerBase
     public async Task<ActionResult<PhotoDto>> Take(TakePhotoRequest request, CancellationToken ct)
     {
         var userId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var result = await _photos.TakeAsync(userId, request.SampleId, request.LensId, ct);
+        var result = await _photos.TakeAsync(userId, request.SampleId, request.LensId, request.TestPhoto, ct);
 
         if (result.Status == TakePhotoStatus.Ok)
             return Created(result.Photo!.PhotoUrl, result.Photo);

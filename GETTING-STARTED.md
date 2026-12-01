@@ -75,6 +75,8 @@ Leave the terminal running while you work. Save a `.cshtml` or `.css` file (Ctrl
 
 What to do in the pages themselves is in [FRONTEND.md](FRONTEND.md).
 
+**The camera needs no setting.** The Scan page looks for Miko by itself. With Miko connected (the Ethernet cable or the same hotspot) you get the live view, the focus bar and real photos. Without it the page says "No microscope connected" and **Take a test photo** uses a picture from the `TestPhotos` folder, so you can work on the pages anywhere. Setting up the Pi itself is in [pi-camera/SETUP.md](pi-camera/SETUP.md).
+
 ## 4. Every time you work on it
 
 1. **Before you start:** in GitHub Desktop, click **Fetch origin**, then **Pull origin** if it shows up. Now you have what the others sent.

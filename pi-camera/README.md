@@ -1,6 +1,6 @@
 # Miko camera
 
-The Raspberry Pi inside Miko runs a small web server that gives out the camera's picture. Every other part of the project (the ML service, the back-end, the web app) gets its photos from this server over the network, so nobody needs to touch the Pi to use the camera.
+The Raspberry Pi inside Miko runs a small web server that gives out the camera's picture. Every other part of the project (the ML service, the back-end, the web app) gets its photos from this server over the network, so nobody needs to touch the Pi to use the camera. The server has no page of its own: it answers with pictures and JSON, and the web app's **Scan** page is the screen for it.
 
 To set up a Pi from scratch, follow [SETUP.md](SETUP.md).
 
@@ -19,7 +19,6 @@ Your laptop has to be on the same network as the Pi (for now, the phone hotspot)
 
 | Address | What you get | Use it for |
 |---|---|---|
-| `http://miko.local:8000/` | The live picture with a focus bar, a hint and the lock button | Looking, focusing the microscope |
 | `http://miko.local:8000/stream` | The live picture on its own | An `<img>` tag in the web app |
 | `http://miko.local:8000/photo.jpg` | One photo, 1640 x 1232, fast | Quick checks, live counting |
 | `http://miko.local:8000/still.jpg` | One photo, 3280 x 2464, takes about a second. Its facts come along as headers (below) | Photos that are saved, labelled or counted |
@@ -27,8 +26,11 @@ Your laptop has to be on the same network as the Pi (for now, the phone hotspot)
 | `POST /sharpness/reset` | Forgets the sharpest picture so far | A new sample, or a new spot on the slide |
 | `POST /lock` | Keeps the white balance the camera found, sets the exposure so the brightest part of the background is 220 of 255 with the lowest gain, saves it on the Pi, and returns it. Takes 1 to 3 seconds | Once, on an empty part of the slide, before focusing |
 | `POST /unlock` | Lets the camera choose them again and forgets the saved lock | A new lens or new light |
-| `POST /calibrate` | Takes a raw photo of the empty slide and writes the colour correction to `pi/miko_imx219_noir.json`. Forgets the lock. Works after a restart of the service | Once per microscope, on an empty bright part of the slide. Again after a new lens or new light |
-| `http://miko.local:8000/info` | Camera model, sizes, `ok`, Pi temperature, `throttled`, `calibrated`, `locked`, exposure and gains, as JSON | Checking the camera works. `ok` is false when no frame came in for 3 seconds |
+| `POST /calibrate` | Takes a raw photo of the empty slide, writes the colour correction to `pi/miko_imx219_noir.json`, forgets the lock and restarts the server to load it (back in about 5 seconds) | Once per microscope, on an empty bright part of the slide. Again after a new lens or new light |
+| `POST /update` | Takes a new `stream.py` as the request body, checks it for typos, keeps the old one as `stream.py.old`, swaps it in and restarts. A typo answers 400 with the line, and nothing changes | The Update Pi button on the Scan page |
+| `http://miko.local:8000/info` | `ok`, `camera_error`, `version` (fingerprint of the running `stream.py`), `calibrated`, `calibrated_at`, `locked`, exposure and gains, Pi temperature, `throttled`, as JSON | Checking the camera works. `ok` is false when the camera isn't open or no frame came in for 3 seconds; `camera_error` says why |
+
+The server starts even when the camera can't open, and tries the camera again every 5 seconds. Until it works, every address that needs the camera answers `503` with the reason, and `/info` and `/update` keep working. So "connection refused" always means the server itself isn't running, never that the camera is broken.
 
 Both photo sizes show the whole field of view: the stream combines each 2 x 2 block of pixels into one, the still keeps every pixel. For counting cells, use the still.
 
@@ -100,5 +102,6 @@ The server allows other pages to fetch its photos with JavaScript (`fetch("http:
 - The bar can't tell dust from cells. Dust or scratches on the other side of the glass give a second sharp point, about a third of a turn of the focus wheel away. Landed on specks instead of cells? Click New sample and keep turning.
 - `miko.local` only works on the same network as the Pi. It does not work on eduroam.
 - The camera is the NoIR version, so colours look pink in daylight. Under Miko's LED they look normal. The server loads the NoIR tuning file (`imx219_noir.json`), which has the white balance and colours for a sensor without an infrared filter. With a normal Camera V2, set `TUNING_FILE = "imx219.json"` in `pi/stream.py`.
-- Without its lens the sensor makes the corners darker and another colour than the middle. Calibrate colour fixes that: after `sudo systemctl restart miko-camera` the server loads `miko_imx219_noir.json` instead of the stock file, and Lock light takes its white balance from the calibration instead of from auto white balance. Delete that file and restart to go back to the stock colours.
-- No password protects the server. Anyone on the same network can see the camera. That is fine on a phone hotspot, not on a public network.
+- Without its lens the sensor makes the corners darker and another colour than the middle. Calibrate colour fixes that: the server restarts by itself and then loads `miko_imx219_noir.json` instead of the stock file, and Lock light takes its white balance from the calibration instead of from auto white balance. Delete that file and restart to go back to the stock colours.
+- Update Pi only checks the new code for typos (Python's `compile`), not for every bug. New code that starts and then crashes needs an ssh session once to go back to `stream.py.old` (SETUP.md, step 7).
+- No password protects the server, also not `/update`. Anyone on the same network can see the camera and send it code. That is fine on the Ethernet cable or a phone hotspot, never on a shared network.

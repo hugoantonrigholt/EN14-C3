@@ -15,7 +15,7 @@
 </div>
 <p class="tip">💡<span class="tip-label">Tip:</span> Turn the focus knob slowly until the bar turns green, then press Take Photo.</p>
 
-@* messages from ScanController.TakePhoto *@
+@* messages from ScanController.TakePhoto and UpdatePi *@
 @if (TempData["Error"] is string error)
 {
     <p class="tip">⚠️ @error</p>
@@ -38,15 +38,9 @@ else
         <div class="card fill">
             <div class="live">
                 <span class="live-badge">● LIVE</span>
-                @if (string.IsNullOrEmpty(Model.StreamUrl))
-                {
-                    <p>No live view in test mode. Photos come from the TestPhotos folder.</p>
-                }
-                else
-                {
-                    @* the browser opens the Pi's stream directly, so the Pi has to be reachable from this computer *@
-                    <img src="@Model.StreamUrl" alt="No live view, is Miko on and connected?">
-                }
+                @* the script below turns the live view on when Miko answers, and says why when it doesn't *@
+                <img id="live-img" alt="Live view from the microscope" hidden>
+                <p id="live-message">Looking for Miko...</p>
             </div>
         </div>
 
@@ -54,32 +48,49 @@ else
             <div class="card stack">
                 <h2>Sharpness</h2>
                 <div class="bar">
-                    @* with the Pi: follows the live view (script at the bottom). in test mode: the latest photo, 0 to 100 *@
+                    @* follows the live view when Miko is connected, otherwise the latest photo, 0 to 100 *@
                     <div id="sharp-fill" class="bar-fill bar-live" style="width: @((int)Math.Min(100, Model.Sharpness))%"></div>
                 </div>
-                @if (!string.IsNullOrEmpty(Model.CameraUrl))
-                {
-                    <p id="sharp-hint"></p>
-                    @* forgets the sharpest picture so far, for a new sample or a new spot on the slide *@
-                    <button class="button button-secondary" onclick="newSample()">New sample</button>
-                }
+                <p id="sharp-hint"></p>
+                @* forgets the sharpest picture so far, for a new sample or a new spot on the slide *@
+                <button id="new-sample" class="button button-secondary" onclick="post('/sharpness/reset')" hidden>New sample</button>
             </div>
 
-            @if (!string.IsNullOrEmpty(Model.CameraUrl))
-            {
-                <div class="card stack">
-                    <h2>Light</h2>
-                    <p>Lock the light on an empty, bright part of the slide first, then focus.</p>
-                    <button id="lock" class="button button-secondary" onclick="toggleLock()">Lock light</button>
-                </div>
-            }
-
             @* posts to ScanController.TakePhoto, then comes back to this page *@
-            <form method="post" asp-controller="Scan" asp-action="TakePhoto">
+            <form method="post" asp-controller="Scan" asp-action="TakePhoto" class="stack">
                 <input type="hidden" name="sampleId" value="@Model.SampleId">
-                <input type="hidden" name="lensId" value="@Model.LensId">
-                <button type="submit" class="button button-primary"><img class="icon" src="~/images/icons/scan.svg" alt=""> Take a photo</button>
+                @* the script sets this to true when there is no microscope: then the photo comes from TestPhotos *@
+                <input type="hidden" name="testPhoto" id="test-photo" value="false">
+                <label class="field">
+                    Lens
+                    <select name="lensId">
+                        @foreach (var lens in Model.Lenses)
+                        {
+                            <option value="@lens.LensId" selected="@(lens.LensId == Model.LensId)">@lens.Name (@(lens.Magnification)x)</option>
+                        }
+                    </select>
+                </label>
+                <button type="submit" id="take-photo" class="button button-primary"><img class="icon" src="~/images/icons/scan.svg" alt=""> <span id="take-photo-text">Take a photo</span></button>
+                <p id="lock-warning" hidden>The light isn't locked, so photos of different samples can differ in brightness.</p>
             </form>
+
+            <div class="card stack">
+                <h2>Microscope</h2>
+                <div class="info-row"><span>Connected</span><b id="m-connected">...</b></div>
+                <div class="info-row"><span>Camera</span><b id="m-camera">-</b></div>
+                <div class="info-row"><span>Light</span><b id="m-light">-</b></div>
+                <div class="info-row"><span>Colour</span><b id="m-colour">-</b></div>
+                <div class="info-row"><span>Pi code</span><b id="m-code">-</b></div>
+                <p id="m-message"></p>
+                @* lock on an empty, bright part of the slide: then every sample gets the same light *@
+                <button id="lock" class="button button-secondary" onclick="toggleLock()" hidden>Lock light</button>
+                <button id="calibrate" class="button button-secondary" onclick="calibrate()" hidden>Calibrate colour</button>
+                @* posts to ScanController.UpdatePi, which sends this laptop's pi-camera/pi/stream.py to the Pi *@
+                <form method="post" asp-controller="Scan" asp-action="UpdatePi" id="update-pi" hidden>
+                    <input type="hidden" name="sampleId" value="@Model.SampleId">
+                    <button type="submit" class="button button-secondary">Update Pi</button>
+                </form>
+            </div>
 
             <div class="card stack fill">
                 <h2>Sample info</h2>
@@ -108,80 +119,119 @@ else
         </div>
     </div>
 
-    @if (!string.IsNullOrEmpty(Model.CameraUrl))
-    {
-        @* TEMP: test block for the pi camera, remove before the showcase.
-           every button calls one address on the pi and shows what comes back *@
-        <div class="card stack test-tape">
-            <h2>TEST ONLY: Pi camera</h2>
-            <div class="test-buttons">
-                <button class="button" onclick="test('GET', '/info')">Info</button>
-                <button class="button" onclick="test('GET', '/sharpness')">Sharpness</button>
-                <button class="button" onclick="test('POST', '/sharpness/reset')">New sample</button>
-                <button class="button" onclick="test('POST', '/lock')">Lock light</button>
-                <button class="button" onclick="test('POST', '/unlock')">Unlock light</button>
-                <button class="button" onclick="test('POST', '/calibrate')">Calibrate colour</button>
-                <a class="button" href="@Model.CameraUrl/photo.jpg" target="_blank">Photo</a>
-                <a class="button" href="@Model.CameraUrl/still.jpg" target="_blank">Full photo</a>
-            </div>
-            <pre id="test-answer">press a button</pre>
-        </div>
+    @* the browser talks to the Pi itself, same as the live view. the Pi allows that (CORS in stream.py) *@
+    <script>
+        const pi = "@Model.CameraUrl";
+        const streamUrl = "@Model.StreamUrl";
+        const laptopCode = "@Model.PiCodeVersion";  // fingerprint of this laptop's stream.py
+        let cameraWorks = false;
+        let locked = false;
 
-        @* the browser talks to the pi itself, same as the live view. the pi allows that (CORS in stream.py) *@
-        <script>
-            const pi = "@Model.CameraUrl";
+        function show(id, visible) {
+            document.getElementById(id).hidden = !visible;
+        }
 
-            // test block: call one address and show the answer as text
-            async function test(method, path) {
-                const answer = document.getElementById("test-answer");
-                answer.textContent = method + " " + path + " ...";
-                try {
-                    const response = await fetch(pi + path, { method: method });
-                    answer.textContent = method + " " + path + " -> " + response.status + "\n" + await response.text();
-                } catch (error) {
-                    answer.textContent = method + " " + path + " -> no answer from the pi (" + error.message + ")";
-                }
+        function setText(id, text) {
+            document.getElementById(id).textContent = text;
+        }
+
+        function post(path) {
+            return fetch(pi + path, { method: "POST" }).then(r => r.json());
+        }
+
+        // every 3 seconds: is Miko there, and how is it doing. the whole page follows from the answer
+        async function checkMiko() {
+            let info = null;
+            try {
+                info = await fetch(pi + "/info", { signal: AbortSignal.timeout(2000) }).then(r => r.json());
+            } catch {
+                // no answer within 2 seconds = not connected (or switched off)
+            }
+            const connected = info !== null;
+            cameraWorks = connected && info.ok;
+            locked = connected && info.locked;
+
+            // live view: only ask for the stream when the camera works, otherwise say why there is none
+            const live = document.getElementById("live-img");
+            if (cameraWorks && live.hidden) {
+                live.src = streamUrl + "?t=" + Date.now();  // new address, so the browser doesn't reuse a failed one
+            }
+            if (!cameraWorks) {
+                live.removeAttribute("src");  // stops the old stream
+            }
+            show("live-img", cameraWorks);
+            show("live-message", !cameraWorks);
+            if (!connected) {
+                setText("live-message", "No microscope connected. Photos come from the TestPhotos folder.");
+            } else if (!info.ok) {
+                setText("live-message", "Miko is on, but its camera doesn't work yet: " + (info.camera_error || "starting"));
             }
 
-            // sharpness bar: ask the pi twice a second
-            async function showSharpness() {
-                const hint = document.getElementById("sharp-hint");
-                try {
-                    const answer = await fetch(pi + "/sharpness").then(r => r.json());
-                    document.getElementById("sharp-fill").style.width = (answer.score * 100) + "%";
-                    hint.textContent = answer.hint;
-                } catch {
-                    hint.textContent = "no microscope";
-                }
+            // take a photo: a real one, a test one, or none when the camera is broken
+            document.getElementById("test-photo").value = connected ? "false" : "true";
+            setText("take-photo-text", connected ? "Take a photo" : "Take a test photo");
+            document.getElementById("take-photo").disabled = connected && !info.ok;
+            show("lock-warning", cameraWorks && !locked);
+
+            // microscope card
+            setText("m-connected", connected ? "yes" : "no");
+            setText("m-camera", !connected ? "-" : info.ok ? "works" : (info.camera_error || "starting"));
+            setText("m-light", !connected ? "-" : locked ? "locked" : "not locked");
+            setText("m-colour", !connected ? "-" : info.calibrated_at ? "calibrated " + info.calibrated_at.replace("T", " ") : "not calibrated");
+            let code = "-";
+            if (connected && !info.version) code = "too old for Update Pi";
+            else if (connected) code = info.version === laptopCode ? "same as this laptop" : "different from this laptop";
+            setText("m-code", code);
+            show("update-pi", connected && info.version && info.version !== laptopCode);
+
+            show("new-sample", cameraWorks);
+            show("lock", cameraWorks);
+            setText("lock", locked ? "Unlock light" : "Lock light");
+            show("calibrate", cameraWorks);
+        }
+
+        // sharpness bar: asks the Pi twice a second, only while the camera works
+        async function showSharpness() {
+            if (!cameraWorks) {
+                setText("sharp-hint", "");
+                return;
             }
-            setInterval(showSharpness, 500);
-
-            function newSample() {
-                fetch(pi + "/sharpness/reset", { method: "POST" });
+            try {
+                const answer = await fetch(pi + "/sharpness").then(r => r.json());
+                document.getElementById("sharp-fill").style.width = (answer.score * 100) + "%";
+                setText("sharp-hint", answer.hint);
+            } catch {
+                setText("sharp-hint", "");
             }
+        }
 
-            // lock button: the pi remembers if its locked, we just show it and switch it
-            let locked = false;
-
-            function showLock() {
-                document.getElementById("lock").textContent = locked ? "Unlock light" : "Lock light";
+        async function toggleLock() {
+            const button = document.getElementById("lock");
+            button.disabled = true;  // locking takes 1 to 3 seconds, dont click twice
+            setText("m-message", locked ? "Unlocking..." : "Locking on the empty part of the slide...");
+            try {
+                await post(locked ? "/unlock" : "/lock");
+                setText("m-message", "");
+            } catch {
+                setText("m-message", "Miko didn't answer, nothing changed.");
             }
+            button.disabled = false;
+            checkMiko();
+        }
 
-            async function toggleLock() {
-                const button = document.getElementById("lock");
-                button.disabled = true; // locking takes 1 to 3 seconds, dont click twice
-                try {
-                    await fetch(pi + (locked ? "/unlock" : "/lock"), { method: "POST" });
-                    locked = !locked;
-                } catch {
-                    alert("Miko didn't answer, the light is not locked");
-                }
-                button.disabled = false;
-                showLock();
+        async function calibrate() {
+            if (!confirm("Only on an empty, bright part of the slide. Miko restarts afterwards. Go?")) return;
+            setText("m-message", "Calibrating, this takes a few seconds...");
+            try {
+                const answer = await post("/calibrate");
+                setText("m-message", answer.message || answer.error);
+            } catch {
+                setText("m-message", "Miko didn't answer, nothing changed.");
             }
+        }
 
-            // someone may have locked it already, start the button the right way round
-            fetch(pi + "/info").then(r => r.json()).then(answer => { locked = answer.locked; showLock(); }).catch(() => {});
-        </script>
-    }
+        checkMiko();
+        setInterval(checkMiko, 3000);
+        setInterval(showSharpness, 500);
+    </script>
 }
