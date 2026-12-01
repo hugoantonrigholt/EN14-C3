@@ -7,6 +7,7 @@
 #   /sharpness         how sharp the picture is right now, as json
 #   /sharpness/reset   POST, forget the sharpest picture so far (new sample or new spot)
 #   /lock  /unlock     POST, freeze or free the exposure and white balance
+#   /calibrate         POST, on an empty slide: makes the colour correction, used after a restart
 #   /info              what the camera is set to and if the pi is ok, as json
 
 import io
@@ -21,8 +22,9 @@ import numpy as np
 from flask import Flask, Response, jsonify
 from picamera2 import Picamera2
 
-# STREAM_SIZE = (1640, 1232)  # full view, binned 2x2. drop to (820, 616) if the stream lags
-STREAM_SIZE = (3280, 2464)  # full view, binned 2x2. drop to (820, 616) if the stream lags
+# full view, binned 2x2. drop to (820, 616) if the stream lags.
+# not bigger: the sharpness halves it again, at 3280 that's finer than the lens and the bar jumps on noise
+STREAM_SIZE = (1640, 1232)
 
 STILL_SIZE = (3280, 2464)   # every pixel the v2 sensor has
 PORT = 8000
@@ -41,9 +43,38 @@ MAX_GAIN = 8.0
 # the lock is saved here, so photos look the same after a restart too
 LOCK_FILE = Path(__file__).parent / "lock.json"
 
-camera = Picamera2(tuning=Picamera2.load_tuning_file(TUNING_FILE))
+# made by /calibrate: the noir file plus our own colour correction. the camera only reads it when it starts
+MIKO_TUNING_FILE = Path(__file__).parent / "miko_imx219_noir.json"
+CALIBRATED_CT = 5000  # colour temperature we write in the tables, the stock file never uses it
+
+RAW_BLACK = 64     # the raw picture never goes below this, 10 bit sensor
+RAW_TARGET = 400   # brightest bit of the white picture, out of 1023 - 64. openflexure uses the same for the v2
+GRID = (12, 16)    # rows, columns. the pi 4 shading tables are always this size
+
+if MIKO_TUNING_FILE.exists():
+    tuning = json.loads(MIKO_TUNING_FILE.read_text())
+else:
+    tuning = Picamera2.load_tuning_file(TUNING_FILE)
+
+
+def calibrated_colour_gains(tuning):
+    """Red and blue gain that go with our shading tables, None if not calibrated."""
+    alsc = Picamera2.find_tuning_algo(tuning, "rpi.alsc")
+    cr = alsc["calibrations_Cr"][0]
+    cb = alsc["calibrations_Cb"][0]
+    if cr["ct"] != CALIBRATED_CT:
+        return None
+    # the pi divides each table by its smallest number, so the overall colour has to come from the gains
+    return (min(cr["table"]), min(cb["table"]))
+
+
+TABLE_GAINS = calibrated_colour_gains(tuning)
+
+camera = Picamera2(tuning=tuning)
 stream_config = camera.create_video_configuration(main={"size": STREAM_SIZE})
 still_config = camera.create_still_configuration(main={"size": STILL_SIZE})
+# raw = straight from the sensor, before the pi touches the colours. SBGGR10 = 10 bit, 2 bytes a pixel
+raw_config = camera.create_still_configuration(raw={"format": "SBGGR10", "size": STILL_SIZE})
 # picamera2 cleans the stream faster and rougher than the stills by default.
 # same cleaning and sharpening for both, so the bar judges the picture the photo will have
 stream_config["controls"]["NoiseReductionMode"] = still_config["controls"]["NoiseReductionMode"]
@@ -248,6 +279,7 @@ PAGE = """<html><head><title>Miko camera</title>
   <div id="hint">starting</div>
   <button onclick="post('/sharpness/reset')">New sample</button>
   <button id="lock" onclick="toggleLock()">Lock light</button>
+  <button onclick="calibrate()">Calibrate colour</button>
   <div style="font-size: 13px; color: #999">Lock the light first, on an empty part of the slide. Then focus.</div>
 <script>
   let locked = false;
@@ -258,6 +290,12 @@ PAGE = """<html><head><title>Miko camera</title>
     await post(locked ? "/unlock" : "/lock");
     locked = !locked;
     document.getElementById("lock").textContent = locked ? "Unlock light" : "Lock light";
+  }
+
+  async function calibrate() {
+    if (!confirm("Only on an empty, bright part of the slide. Takes a few seconds. Go?")) return;
+    const answer = await post("/calibrate").then(r => r.json());
+    alert("Done. Now: " + answer.next);
   }
 
   async function update() {
@@ -336,9 +374,10 @@ def frame_with(controls):
 
 def expose_on_background():
     """Find the exposure that makes the empty background TARGET_LEVEL bright, with as little gain as possible."""
-    # auto white balance on an empty slide = the lamp's own colour, so keep those colour gains
+    # auto white balance on an empty slide = the lamp's own colour, so keep those colour gains.
+    # after /calibrate the gains come from the tables instead, those are measured on the raw picture
     settled = camera.capture_metadata()
-    colour_gains = settled["ColourGains"]
+    colour_gains = TABLE_GAINS or settled["ColourGains"]
     exposure, gain = settled["ExposureTime"], 1.0
     for _ in range(10):
         frame = frame_with({"AeEnable": False, "AwbEnable": False, "ColourGains": colour_gains,
@@ -383,6 +422,87 @@ def unlock():
     return jsonify(camera_settings())
 
 
+# ---------- colour correction ----------
+# without its lens the sensor makes the corners darker and another colour, even with even light.
+# fix: one photo of an empty slide, then tables that boost each part back to the middle.
+# same steps as openflexure (bowman et al. 2020)
+
+def raw_white_frame():
+    """Raw picture of the empty slide, brightest bit at RAW_TARGET. Black level already taken off."""
+    exposure = 1000
+    for _ in range(10):
+        camera.set_controls({"AeEnable": False, "AwbEnable": False, "AnalogueGain": 1.0,
+                             "ExposureTime": int(exposure)})
+        for _ in range(4):
+            camera.capture_request().release()
+        # comes out as bytes, view as uint16 = 2 bytes per pixel. rows can have padding at the end, cut it
+        raw = camera.capture_array("raw").view(np.uint16)[:, :STILL_SIZE[0]]
+        raw = raw.astype(np.float32) - RAW_BLACK
+        level = max(float(np.percentile(raw, 99.9)), 1.0)
+        if abs(level - RAW_TARGET) < 0.05 * RAW_TARGET:
+            break
+        # raw is straight light, no gamma, so twice the exposure = twice the level
+        exposure = exposure * min(RAW_TARGET / level, 8.0)
+    return raw
+
+
+def grid_means(channel):
+    """Cut one colour into 12 x 16 blocks and give the mean of each."""
+    # array_split because 1232 and 1640 don't divide evenly, the blocks just differ by a pixel
+    rows = np.array_split(channel, GRID[0], axis=0)
+    return np.array([[block.mean() for block in np.array_split(row, GRID[1], axis=1)] for row in rows])
+
+
+def shading_tables(raw):
+    # bggr: every 2x2 block of the sensor is blue, green / green, red
+    blue = grid_means(raw[0::2, 0::2])
+    green = (grid_means(raw[0::2, 1::2]) + grid_means(raw[1::2, 0::2])) / 2
+    red = grid_means(raw[1::2, 1::2])
+    luminance = green.max() / green  # dark corners get boosted up to the brightest bit
+    cr = green / red  # red made as strong as green in every block
+    cb = green / blue
+    return luminance, cr, cb
+
+
+def as_list(table):
+    return [round(float(x), 3) for x in table.flatten()]
+
+
+def write_tuning(luminance, cr, cb):
+    # start from the stock noir file every time, not from an old calibration
+    new = Picamera2.load_tuning_file(TUNING_FILE)
+    alsc = Picamera2.find_tuning_algo(new, "rpi.alsc")
+    alsc["n_iter"] = 0  # stop the camera from changing our tables itself
+    alsc["luminance_strength"] = 1.0  # stock only uses 70 % of the brightness fix
+    alsc["luminance_lut"] = as_list(luminance)
+    alsc["calibrations_Cr"] = [{"ct": CALIBRATED_CT, "table": as_list(cr)}]
+    alsc["calibrations_Cb"] = [{"ct": CALIBRATED_CT, "table": as_list(cb)}]
+    # always even out the two greens, otherwise it decides per picture
+    Picamera2.find_tuning_algo(new, "rpi.geq")["offset"] = 65535
+    # no contrast boost that depends on whats in view, every sample gets the same curve
+    Picamera2.find_tuning_algo(new, "rpi.contrast")["ce_enable"] = 0
+    MIKO_TUNING_FILE.write_text(json.dumps(new, indent=2))
+
+
+@app.route("/calibrate", methods=["POST"])
+def calibrate():
+    # do it on an EMPTY bright part of the slide, same as the lock
+    with camera_lock:
+        camera.switch_mode(raw_config)
+        raw = raw_white_frame()
+        camera.switch_mode(stream_config)
+        if locked_controls:
+            camera.set_controls(locked_controls)
+    luminance, cr, cb = shading_tables(raw)
+    write_tuning(luminance, cr, cb)
+    # the old lock was made without the correction, so it's wrong now
+    LOCK_FILE.unlink(missing_ok=True)
+    return jsonify(ok=True,
+                   colour_gains=[round(float(cr.min()), 3), round(float(cb.min()), 3)],
+                   corners_vs_brightest=round(float(1 / luminance.max()), 2),
+                   next="sudo systemctl restart miko-camera, then Lock light on the empty slide")
+
+
 @app.route("/info")
 def info():
     # ok = the focus thread got a frame in the last 3 seconds, so the camera really works
@@ -394,6 +514,7 @@ def info():
         still_size=list(STILL_SIZE),
         temperature_c=pi_temperature(),
         throttled=pi_throttled(),
+        calibrated=TABLE_GAINS is not None,
         time=datetime.now().isoformat(timespec="seconds"),
         **camera_settings(),
     )
