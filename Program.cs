@@ -17,8 +17,19 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 // MVC pages + API controllers; every action needs login unless it has [AllowAnonymous]
 builder.Services.AddControllersWithViews(o => o.Filters.Add(new AuthorizeFilter()));
 
-// where photos come from: the test folder now, the Pi camera later (swap this one line)
-builder.Services.AddScoped<IPhotoSource, TestFolderPhotoSource>();
+// where photos come from. Camera:Mode in appsettings.json: "Test" = the test folder, "Pi" = the Pi camera
+if (builder.Configuration["Camera:Mode"] == "Pi")
+{
+    builder.Services.AddHttpClient<IPhotoSource, PiPhotoSource>(c =>
+    {
+        c.BaseAddress = new Uri(builder.Configuration["Camera:PiBaseUrl"]!);
+        c.Timeout = TimeSpan.FromSeconds(15);
+    });
+}
+else
+{
+    builder.Services.AddScoped<IPhotoSource, TestFolderPhotoSource>();
+}
 
 // the "take a photo" logic, used by the API and by the Scan page
 builder.Services.AddScoped<PhotoService>();

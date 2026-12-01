@@ -10,11 +10,13 @@ public class ScanController : AppController
 {
     private readonly MikoContext _db;
     private readonly PhotoService _photos;
+    private readonly IConfiguration _config;
 
-    public ScanController(MikoContext db, PhotoService photos)
+    public ScanController(MikoContext db, PhotoService photos, IConfiguration config)
     {
         _db = db;
         _photos = photos;
+        _config = config;
     }
 
     // /Scan            -> the newest sample of the user
@@ -24,6 +26,10 @@ public class ScanController : AppController
     {
         var userId = UserId;
         var model = new ScanViewModel();
+
+        // the live view comes straight from the Pi to the browser. In test mode there is none
+        if (_config["Camera:Mode"] == "Pi")
+            model.StreamUrl = (_config["Camera:PiBaseUrl"] ?? "").TrimEnd('/') + (_config["Camera:StreamPath"] ?? "/stream");
 
         // for now every photo is taken with the first lens
         var lens = await _db.Lenses.OrderBy(l => l.LensId).FirstOrDefaultAsync();

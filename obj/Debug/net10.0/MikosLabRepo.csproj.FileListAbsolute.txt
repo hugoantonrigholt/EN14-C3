@@ -208,7 +208,6 @@ C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10
 C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\scopedcss\scopedcss.cache
 C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\scopedcss\bundle\Mikos_Lab.styles.css
 C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\compressed\xkirmd7pvk-{0}-tchfgznwy8-tchfgznwy8.gz
-C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\compressed\kkfonrlbjw-{0}-g05p5lwdf9-g05p5lwdf9.gz
 C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\compressed\elg82eggyd-{0}-v1vy2to33n-v1vy2to33n.gz
 C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\compressed\8iyit9opuj-{0}-ysew0n4kjn-ysew0n4kjn.gz
 C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\staticwebassets.build.json
@@ -483,3 +482,4 @@ C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10
 C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\compressed\v1hr9up58d-{0}-pih6zew6k6-pih6zew6k6.gz
 C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\compressed\4bw76dj85p-{0}-cv5td040og-cv5td040og.gz
 C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\compressed\0qirh8rcb6-{0}-kexiyl8r2r-kexiyl8r2r.gz
+C:\Users\marko\Documents\Visual Studio Code\MikosLabRepo\EN14-C3\obj\Debug\net10.0\compressed\kkfonrlbjw-{0}-xq6kr8xprd-xq6kr8xprd.gz

@@ -13,4 +13,5 @@ public record PhotoDto(
     DateTime TakenAt,
     bool Analysed,
     List<FoundCellDto> Cells,
-    CountsDto? Counts);
+    CountsDto? Counts,
+    string? MarkedPhotoUrl = null);   // the picture with the boxes, null if there is none

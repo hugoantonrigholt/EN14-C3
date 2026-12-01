@@ -72,7 +72,7 @@ public class PhotoService
         FindCellsResponse? analysis = null;
         try
         {
-            analysis = await _ml.FindCellsAsync(fullPath, lens.UmPerPx, ct: ct);
+            analysis = await _ml.FindCellsAsync(fullPath, lens.UmPerPx, markedImage: true, ct: ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException
                                       or InvalidOperationException or System.Text.Json.JsonException)
@@ -103,6 +103,26 @@ public class PhotoService
             }
         }
 
+        // 4b. save the picture with the boxes (made by the ML service) in wwwroot/photos/marked.
+        // It gets the same name as the photo, so the address can be worked out from the photo's file name.
+        string? markedUrl = null;
+        if (!string.IsNullOrEmpty(analysis?.MarkedImage))
+        {
+            try
+            {
+                var markedFolder = Path.Combine(folder, "marked");
+                Directory.CreateDirectory(markedFolder);
+                var markedName = "marked_" + Path.GetFileNameWithoutExtension(fileName) + ".png";
+                await File.WriteAllBytesAsync(
+                    Path.Combine(markedFolder, markedName), Convert.FromBase64String(analysis!.MarkedImage!), ct);
+                markedUrl = "/photos/marked/" + markedName;
+            }
+            catch (FormatException ex)
+            {
+                _logger.LogWarning(ex, "The marked picture from the ML service was not valid base64");
+            }
+        }
+
         // 5. one save: the photo and all its cells together
         _db.Photos.Add(row);
         await _db.SaveChangesAsync(ct);
@@ -112,7 +132,8 @@ public class PhotoService
             row.PhotoId, row.SampleId, url, row.Sharpness, row.TakenAt,
             Analysed: analysis != null,
             Cells: analysis?.Cells ?? new List<FoundCellDto>(),
-            Counts: analysis?.Counts);
+            Counts: analysis?.Counts,
+            MarkedPhotoUrl: markedUrl);
         return new TakePhotoResult(TakePhotoStatus.Ok, dto);
     }
 }

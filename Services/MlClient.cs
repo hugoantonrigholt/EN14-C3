@@ -8,7 +8,8 @@ namespace Mikos_Lab.Services;
 public interface IMlClient
 {
     Task<FindCellsResponse> FindCellsAsync(
-        string photoPath, double umPerPx, string? modelFile = null, CancellationToken ct = default);
+        string photoPath, double umPerPx, string? modelFile = null,
+        bool markedImage = false, CancellationToken ct = default);
 }
 
 public class MlClient : IMlClient
@@ -21,7 +22,8 @@ public class MlClient : IMlClient
     }
 
     public async Task<FindCellsResponse> FindCellsAsync(
-        string photoPath, double umPerPx, string? modelFile = null, CancellationToken ct = default)
+        string photoPath, double umPerPx, string? modelFile = null,
+        bool markedImage = false, CancellationToken ct = default)
     {
         await using var stream = File.OpenRead(photoPath);
 
@@ -32,6 +34,8 @@ public class MlClient : IMlClient
         form.Add(new StringContent(umPerPx.ToString(CultureInfo.InvariantCulture)), "umPerPx");
         if (modelFile != null)
             form.Add(new StringContent(modelFile), "modelFile");
+        if (markedImage)
+            form.Add(new StringContent("true"), "markedImage"); // also send back the picture with the boxes
 
         using var response = await _http.PostAsync("/find-cells", form, ct);
         response.EnsureSuccessStatusCode(); // throws HttpRequestException on 4xx / 5xx

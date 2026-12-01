@@ -38,7 +38,15 @@ else
         <div class="card fill">
             <div class="live">
                 <span class="live-badge">● LIVE</span>
-                <img src="http://miko.local:8000/stream" alt="Live view from the microscope">
+                @if (string.IsNullOrEmpty(Model.StreamUrl))
+                {
+                    <p>No live view in test mode. Photos come from the TestPhotos folder.</p>
+                }
+                else
+                {
+                    @* the browser opens the Pi's stream directly, so the Pi has to be reachable from this computer *@
+                    <img src="@Model.StreamUrl" alt="Live view from the microscope">
+                }
             </div>
         </div>
 
