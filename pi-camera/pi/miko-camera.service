@@ -1,6 +1,5 @@
-# starts stream.py every time the pi boots, so nobody has to ssh in first
-# install steps are in SETUP.md, step 7
-# change User and the two paths if your pi user is not called hugo
+# starts stream.py when the pi boots, and again 3 s after it stops (Calibrate colour uses that).
+# the web app's "Set up Miko" button copies this file and stream.py to the pi and turns it on
 
 [Unit]
 Description=Miko camera stream
@@ -8,9 +7,8 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=hugo
-WorkingDirectory=/home/hugo/pi-camera/pi
-ExecStart=/usr/bin/python3 /home/hugo/pi-camera/pi/stream.py
+WorkingDirectory=/opt/miko-camera
+ExecStart=/usr/bin/python3 -u /opt/miko-camera/stream.py
 Restart=on-failure
 RestartSec=3
 

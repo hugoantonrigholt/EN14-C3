@@ -1,36 +1,43 @@
 # the camera server, runs on the pi. no page of its own: the web app's Scan page is the screen.
+# only uses what raspberry pi os already has (picamera2, numpy and python's own web server),
+# so nothing needs installing. the web app's "Set up Miko" button copies this file to the pi.
 # every address answers json or a picture, on http://miko.local:8000
 #   /stream            the live picture, for an <img> tag
-#   /photo.jpg         one frame at stream size, instant
 #   /still.jpg         one photo at the sensor's full size, about a second, for measuring and ML
 #   /sharpness         how sharp the picture is right now
 #   /sharpness/reset   POST, forget the sharpest picture so far (new sample or new spot)
 #   /lock  /unlock     POST, freeze or free the exposure and white balance
 #   /calibrate         POST, on an empty slide: makes the colour correction, then restarts to load it
-#   /update            POST, new stream.py from the web app: checks it, swaps it in, restarts
-#   /info              is the camera ok, what it's set to, which code runs
+#   /uncalibrate       POST, throws our colour correction away again, then restarts
+#   /set               POST, TEMP for the test board: set camera values by hand, body is json
+#   /info              is the camera ok and what it's set to
 
-import hashlib
 import io
 import json
 import os
 import socket
-import subprocess
-import sys
 import threading
 import time
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
-from flask import Flask, Response, jsonify, request
 from picamera2 import Picamera2
 from picamera2.encoders import JpegEncoder, MJPEGEncoder
 from picamera2.outputs import FileOutput
 
-# full view, binned 2x2. drop to (820, 616) if the stream lags.
+# full view, binned 2x2. the focus bar measures on this one.
 # not bigger: the sharpness halves it again, at 3280 that's finer than the lens and the bar jumps on noise
 STREAM_SIZE = (1640, 1232)
+# what the browser gets for the live view: a second, small copy of the same picture.
+# 4x less data than 1640, so the hotspot keeps up and the picture doesn't run behind.
+# both numbers divide by 16: the jpeg chip works in blocks of 16, with 820 x 616 it filled up
+# the last block with a green line at the bottom
+LIVE_SIZE = (832, 624)
+# how much data the live view may use per second. at 4 million the picture got blotchy
+# (the chip throws detail away to stay under it), 10 million keeps the cells clean
+LIVE_BITRATE = 10_000_000
 
 STILL_SIZE = (3280, 2464)   # every pixel the v2 sensor has
 PORT = 8000
@@ -46,28 +53,14 @@ TARGET_LEVEL = 220     # brightest bit of the empty background after locking, ou
 MAX_EXPOSURE = 33000   # microseconds, one stream frame at 30 fps. darker than that = more gain instead
 MAX_GAIN = 8.0
 
-THIS_FILE = Path(__file__)
+FOLDER = Path(__file__).parent
 # the lock is saved here, so photos look the same after a restart too
-LOCK_FILE = THIS_FILE.parent / "lock.json"
+LOCK_FILE = FOLDER / "lock.json"
 # made by /calibrate. the camera only reads a tuning file when it opens, so we restart after calibrating
-MIKO_TUNING_FILE = THIS_FILE.parent / "miko_imx219_noir.json"
-
-
-def version_of(code):
-    # short fingerprint of the code. the web app makes the same one of its copy,
-    # so the Scan page can tell if the pi runs older code. \r\n = windows line ends, those don't count
-    return hashlib.md5(code.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:8]
-
-
-VERSION = version_of(THIS_FILE.read_text(encoding="utf-8-sig"))  # -sig skips the bom windows sometimes adds
-
-# already running? almost always the miko-camera service, it starts by itself when the pi boots.
-# then the port AND the camera are taken, so starting a second one can only fail. say why and stop
-with socket.socket() as test:
-    if test.connect_ex(("127.0.0.1", PORT)) == 0:  # 0 = something answered on 8000
-        sys.exit(f"the camera server already runs on port {PORT} (the miko-camera service).\n"
-                 "new code? press Update Pi on the Scan page, or:  sudo systemctl restart miko-camera\n"
-                 "want to run it by hand instead?                 sudo systemctl stop miko-camera  then start this again")
+MIKO_TUNING_FILE = FOLDER / "miko_imx219_noir.json"
+# openflexure's tuning file for this sensor without its lens (gpl-3.0, unchanged, see the README).
+# until miko has its own calibration we borrow its colour tables
+OPENFLEXURE_FILE = FOLDER / "openflexure_imx219.json"
 
 # the camera opens in the background (keep_camera_open), so the server answers even when it can't.
 # then /info says why, instead of the browser only seeing "connection refused"
@@ -76,7 +69,7 @@ camera_error = "starting"  # None = the camera works, otherwise the reason it do
 stream_config = still_config = raw_config = None
 TABLE_GAINS = None  # colour gains that go with our calibration, None = not calibrated
 
-# flask runs every request in its own thread, the camera can only do one thing at a time
+# every request runs in its own thread, the camera can only do one thing at a time
 camera_lock = threading.Lock()
 
 # filled in by the focus thread, read by the requests
@@ -89,7 +82,7 @@ locked_controls = {}  # empty = camera picks exposure and colour by itself
 # ---------- camera ----------
 
 class LiveFrames(io.BufferedIOBase):
-    # the encoder writes every new jpeg in here. the stream and /photo.jpg just read the newest one,
+    # the encoder writes every new jpeg in here. every viewer of the stream just reads the newest one,
     # so 3 people watching doesnt mean 3 times the work. same idea as picamera2's mjpeg_server example
     def __init__(self):
         self.frame = None
@@ -122,7 +115,7 @@ def start_stream():
     camera.configure(stream_config)
     try:
         # MJPEGEncoder = the pi 4's own jpeg chip, not the cpu. thats what makes it smooth
-        camera.start_recording(MJPEGEncoder(), FileOutput(live))
+        camera.start_recording(MJPEGEncoder(bitrate=LIVE_BITRATE), FileOutput(live))
     except Exception as error:
         # chip not there or busy: same stream made by the cpu, slower but it still works
         print("hardware jpeg failed, using the cpu instead:", error)
@@ -133,12 +126,38 @@ def start_stream():
         camera.set_controls(locked_controls)  # restarting can drop the settings, put them back
 
 
+def fixed_settings(tuning):
+    # two things the camera would otherwise decide per picture. fixed, so every photo gets the same treatment
+    Picamera2.find_tuning_algo(tuning, "rpi.geq")["offset"] = 65535  # always even out the 2 greens
+    Picamera2.find_tuning_algo(tuning, "rpi.contrast")["ce_enable"] = 0  # no contrast boost that depends on whats in view
+
+
+def default_tuning():
+    """The tuning for a miko that isn't calibrated yet: the stock noir file with openflexure's colour tables."""
+    tuning = Picamera2.load_tuning_file(TUNING_FILE)
+    fixed_settings(tuning)
+    if OPENFLEXURE_FILE.exists():
+        theirs = Picamera2.find_tuning_algo(json.loads(OPENFLEXURE_FILE.read_text()), "rpi.alsc")
+        shading = Picamera2.find_tuning_algo(tuning, "rpi.alsc")
+        # the stock tables are made for the camera's own lens, which miko doesn't have. openflexure measured
+        # theirs on the same sensor without lens, so the colour at the edges is already close
+        shading["calibrations_Cr"] = theirs["calibrations_Cr"]
+        shading["calibrations_Cb"] = theirs["calibrations_Cb"]
+        # how dark the corners are depends on our own lamp and lenses, so no brightness fix until we calibrate
+        shading["luminance_lut"] = [1.0] * 192
+        shading["luminance_strength"] = 1.0
+        shading["n_iter"] = 0  # dont let the camera change the tables by itself
+    return tuning
+
+
 def open_camera():
     global camera, stream_config, still_config, raw_config, TABLE_GAINS
+    tuning = default_tuning()
     if MIKO_TUNING_FILE.exists():
-        tuning = json.loads(MIKO_TUNING_FILE.read_text())
-    else:
-        tuning = Picamera2.load_tuning_file(TUNING_FILE)
+        try:
+            tuning = json.loads(MIKO_TUNING_FILE.read_text())
+        except ValueError:
+            print("miko_imx219_noir.json is broken, using the default colours. calibrate again")
 
     # calibrated = our tables are in there, we mark them with 5000 (the stock file never uses that number)
     shading = Picamera2.find_tuning_algo(tuning, "rpi.alsc")
@@ -149,15 +168,21 @@ def open_camera():
         TABLE_GAINS = None  # not calibrated, the lock uses auto white balance
 
     camera = Picamera2(tuning=tuning)
-    stream_config = camera.create_video_configuration(main={"size": STREAM_SIZE})
+    camera.options["quality"] = 95  # jpeg quality of the full photo, picamera2's own default is 90
+    # lores = the small copy, encode="lores" = the jpeg encoder works on that one (picamera2's standard way)
+    # queue=False = never hand out a frame that was waiting, the focus bar always measures the newest one
+    stream_config = camera.create_video_configuration(main={"size": STREAM_SIZE}, lores={"size": LIVE_SIZE},
+                                                      encode="lores", queue=False)
+    # one frame every 33333 us = 30 a second, also in a dim picture (then it adds gain instead of
+    # a longer exposure). already the default for video, written down so it can't change under us
+    stream_config["controls"]["FrameDurationLimits"] = (33333, 33333)
     still_config = camera.create_still_configuration(main={"size": STILL_SIZE})
     # raw = straight from the sensor, before the pi touches the colours. SBGGR10 = 10 bit, 2 bytes a pixel
     raw_config = camera.create_still_configuration(raw={"format": "SBGGR10", "size": STILL_SIZE})
-    # picamera2 cleans the stream faster and rougher than the stills by default.
-    # same cleaning and sharpening for both, so the bar judges the picture the photo will have
-    stream_config["controls"]["NoiseReductionMode"] = still_config["controls"]["NoiseReductionMode"]
+    # the stream keeps picamera2's fast noise cleaning (the photo-quality one costs time on every frame)
     for config in (stream_config, still_config):
-        config["controls"]["Sharpness"] = 1.0  # the default, written down so it can't change under us
+        # all four are the defaults, written down so they can't change under us (openflexure pins the same)
+        config["controls"].update(Sharpness=1.0, Brightness=0.0, Contrast=1.0, Saturation=1.0)
 
     # a lock from last time? start with it, so today's photos match yesterday's
     locked_controls.clear()
@@ -170,6 +195,10 @@ def close_camera():
     global camera
     if camera is not None:
         try:
+            camera.stop_recording()  # also stops the encoder, otherwise every reopen leaves one running
+        except Exception:
+            pass
+        try:
             camera.close()
         except Exception:
             pass  # half open or already gone, nothing left to close
@@ -177,8 +206,10 @@ def close_camera():
 
 
 def keep_camera_open():
-    # runs forever next to the server: opens the camera, and again when it breaks
+    # runs forever next to the server
+    # opens the camera, and again when it breaks
     global camera_error
+    failures = 0
     while True:
         if camera_error is not None:
             try:
@@ -187,12 +218,18 @@ def keep_camera_open():
                     open_camera()
                 focus["time"] = time.time()  # fresh start, dont count the time it was broken
                 camera_error = None
+                failures = 0
                 print("camera open")
             except Exception as error:
-                camera_error = f"{type(error).__name__}: {error}"
+                failures += 1
+                camera_error = f"{type(error).__name__}: {error} (check the camera cable)"
                 print("camera failed, trying again in 5 s:", camera_error)
                 with camera_lock:
                     close_camera()
+                if failures >= 12:
+                    # a minute of failing: every try leaves a bit of picamera2 behind, so start completely fresh.
+                    # exit 1 = the service starts us again in 3 s
+                    os._exit(1)
         time.sleep(5)
 
 
@@ -205,25 +242,6 @@ def restart_soon():
         os._exit(1)  # 1 = "failed", thats what makes the service restart us
 
     threading.Timer(1.0, stop).start()
-
-
-app = Flask(__name__)
-
-
-@app.before_request
-def need_camera():
-    # one check for every address that needs the camera, instead of one in each of them
-    if camera_error is not None and request.path not in ("/info", "/update"):
-        return jsonify(ok=False, error=camera_error), 503
-
-
-@app.after_request
-def allow_other_pages(response):
-    # lets the web app (another address/port) fetch photos with javascript
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    # without this javascript can't read our own X- headers on still.jpg
-    response.headers["Access-Control-Expose-Headers"] = "*"
-    return response
 
 
 # ---------- sharpness ----------
@@ -269,10 +287,10 @@ def watch_focus():
     while True:
         try:
             with camera_lock:
-                request_ = camera.capture_request()
-                frame = request_.make_array("main")
-                last_metadata = request_.get_metadata()
-                request_.release()
+                request = camera.capture_request(wait=2)  # wait=2: no frame in 2 s = an error, not stuck forever
+                frame = request.make_array("main")
+                last_metadata = request.get_metadata()
+                request.release()
         except Exception as error:
             # camera not open yet, or gone. 10 s without a picture = broken, keep_camera_open opens it again
             if camera_error is None and time.time() - focus["time"] > 10:
@@ -320,26 +338,32 @@ def newest_jpeg():
         return live.frame
 
 
+def in_mode(config, work):
+    """Stop the live view, do work() with the camera in another mode, start the live view again."""
+    with camera_lock:
+        camera.stop_recording()  # the jpeg encoder can't stay on in the photo and raw modes
+        try:
+            camera.configure(config)
+            camera.start()
+            return work()
+        finally:
+            # also when work() fails, otherwise the live view stays off
+            camera.stop()
+            start_stream()
+
+
 def take_full_jpeg():
     buffer = io.BytesIO()
-    with camera_lock:
-        # the encoder has to stop for the big mode. one photo, then streaming again
-        camera.stop_recording()
-        camera.configure(still_config)
-        camera.start()
-        camera.capture_file(buffer, format="jpeg")
-        camera.stop()
-        start_stream()
+
+    def photo():
+        # the first frames after the switch can still have the old settings. wait a bit and
+        # throw one away, then the photo is taken with the locked light for sure
+        time.sleep(0.2)
+        camera.capture_request(wait=5).release()
+        camera.capture_file(buffer, format="jpeg", wait=5)
+
+    in_mode(still_config, photo)
     return buffer.getvalue()
-
-
-def frames():
-    while True:
-        jpeg = newest_jpeg()
-        if jpeg is None:
-            continue  # camera hasn't made its first frame yet
-        # multipart = the browser swaps in each new jpeg, which looks like video
-        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n"
 
 
 def camera_settings():
@@ -351,64 +375,29 @@ def camera_settings():
     }
 
 
-@app.route("/stream")
-def stream():
-    return Response(frames(), mimetype="multipart/x-mixed-replace; boundary=frame")
-
-
-@app.route("/photo.jpg")
-def photo():
-    # a frame the encoder already made, so this is instant
-    return Response(newest_jpeg(), mimetype="image/jpeg")
-
-
-@app.route("/still.jpg")
-def still():
-    sharpness_now = focus["score"]  # read before, the still itself pauses the focus thread
-    jpeg = take_full_jpeg()
-    settings = camera_settings()
-    # the photo's facts ride along as headers, so the back-end gets them in the same request
-    headers = {
-        "X-Sharpness": str(sharpness_now),
-        "X-Locked": str(settings["locked"]).lower(),
-        "X-Exposure-Us": str(settings["exposure_us"]),
-        "X-Analogue-Gain": str(settings["analogue_gain"]),
-        "X-Colour-Gains": str(settings["colour_gains"]),
-        "X-Taken-At": datetime.now().isoformat(timespec="seconds"),
-    }
-    return Response(jpeg, mimetype="image/jpeg", headers=headers)
-
-
 # ---------- focus and light ----------
 
-@app.route("/sharpness")
-def sharpness():
-    return jsonify(score=focus["score"], best=round(focus["best"], 2), raw=focus["raw"],
-                   trend=focus["trend"], passed_peak=focus["passed_peak"], hint=focus["hint"])
-
-
-@app.route("/sharpness/reset", methods=["POST"])
-def sharpness_reset():
-    focus["best"] = 0.0
-    focus["worst"] = float("inf")
-    focus["passed_peak"] = False
-    return jsonify(ok=True)
-
-
 def frame_with(controls):
-    """Set these controls and return a frame taken with them."""
+    """Set these controls and return a frame that was really taken with them."""
     camera.set_controls(controls)
-    for _ in range(4):
-        # new settings take a few frames to reach the sensor, throw those away
-        camera.capture_request().release()
-    return camera.capture_array("main")
+    # new settings take a few frames to reach the sensor. throw frames away until the frame's own
+    # metadata says the new exposure is in (5 % or 50 us off is fine, the sensor rounds a bit)
+    for _ in range(15):
+        request = camera.capture_request(wait=2)
+        exposure = request.get_metadata()["ExposureTime"]
+        if abs(exposure - controls["ExposureTime"]) <= 0.05 * controls["ExposureTime"] + 50:
+            frame = request.make_array("main")
+            request.release()
+            return frame
+        request.release()
+    raise RuntimeError("the new exposure never reached the camera")
 
 
 def expose_on_background():
     """Find the exposure that makes the empty background TARGET_LEVEL bright, with as little gain as possible."""
     # auto white balance on an empty slide = the lamp's own colour, so keep those colour gains.
     # after /calibrate the gains come from the tables instead, those are measured on the raw picture
-    settled = camera.capture_metadata()
+    settled = camera.capture_metadata(wait=2)
     colour_gains = TABLE_GAINS or settled["ColourGains"]
     exposure, gain = settled["ExposureTime"], 1.0
     for _ in range(10):
@@ -428,7 +417,6 @@ def expose_on_background():
     return {"ExposureTime": int(exposure), "AnalogueGain": gain, "ColourGains": colour_gains}
 
 
-@app.route("/lock", methods=["POST"])
 def lock():
     # do it on an EMPTY bright part of the slide: then the light is set by the lamp, not by
     # how many cells happen to be in view, and every sample gets the same settings
@@ -437,10 +425,9 @@ def lock():
         use_lock(values)
         camera.set_controls(locked_controls)
     LOCK_FILE.write_text(json.dumps(values))
-    return jsonify(camera_settings())
+    return camera_settings()
 
 
-@app.route("/unlock", methods=["POST"])
 def unlock():
     # new lens or new light: let the camera find its settings again
     with camera_lock:
@@ -451,7 +438,43 @@ def unlock():
             config["controls"].update(AeEnable=True, AwbEnable=True)
         camera.set_controls({"AeEnable": True, "AwbEnable": True})
     LOCK_FILE.unlink(missing_ok=True)
-    return jsonify(camera_settings())
+    return camera_settings()
+
+
+def set_values(values):
+    """TEMP, for the test board on the Scan page: set camera values by hand. Gone again after a restart."""
+    controls = {}
+    for name in ("Brightness", "Contrast", "Saturation", "Sharpness"):
+        if name in values:
+            controls[name] = float(values[name])
+    if "ExposureTime" in values:
+        controls.update(AeEnable=False, ExposureTime=int(values["ExposureTime"]))  # own exposure = auto has to be off
+    if "AnalogueGain" in values:
+        controls.update(AeEnable=False, AnalogueGain=float(values["AnalogueGain"]))
+    if "ColourGains" in values:
+        red, blue = values["ColourGains"]
+        controls.update(AwbEnable=False, ColourGains=(float(red), float(blue)))  # own colour = auto white balance off
+    with camera_lock:
+        # in the configs too, so the full photo is taken with the same values as the live view
+        for config in (stream_config, still_config):
+            config["controls"].update(controls)
+        camera.set_controls(controls)
+    return {"ok": True, "set": controls}
+
+
+def uncalibrate():
+    # back to the default colours (openflexure's tables). restart, the camera only reads tuning when it opens
+    MIKO_TUNING_FILE.unlink(missing_ok=True)
+    LOCK_FILE.unlink(missing_ok=True)
+    restart_soon()
+    return {"ok": True, "message": "Colour correction removed. Miko restarts, back in about 5 seconds."}
+
+
+def reset_sharpness():
+    focus["best"] = 0.0
+    focus["worst"] = float("inf")
+    focus["passed_peak"] = False
+    return {"ok": True}
 
 
 # ---------- colour correction ----------
@@ -465,15 +488,18 @@ def white_photo():
     for _ in range(10):
         camera.set_controls({"AeEnable": False, "AwbEnable": False, "AnalogueGain": 1.0, "ExposureTime": int(exposure)})
         for _ in range(4):
-            camera.capture_request().release()  # new settings take a few frames, throw those away
+            camera.capture_request(wait=5).release()  # new settings take a few frames, throw those away
         # 2 bytes per pixel so view as uint16. rows can have padding at the end, cut that off
-        raw = camera.capture_array("raw").view(np.uint16)[:, :STILL_SIZE[0]]
+        raw = camera.capture_array("raw", wait=5).view(np.uint16)[:, :STILL_SIZE[0]]
         raw = raw.astype(np.float32) - 64  # 64 = black, the sensor never goes lower
         # brightest bit at 400 of the ~960 left: bright but far from clipping. openflexure uses 400 too
         level = max(float(np.percentile(raw, 99.9)), 1.0)
         if abs(level - 400) < 20:
             break
-        exposure = exposure * min(400 / level, 8.0)  # raw has no gamma, double exposure = double level
+        # raw has no gamma, double exposure = double level. max 1 s, the longest the v2 does
+        exposure = min(exposure * min(400 / level, 8.0), 1_000_000)
+    if level < 200:
+        raise RuntimeError("too dark for colour correction: is the lamp on and the slide empty?")
     return raw
 
 
@@ -489,21 +515,15 @@ def rounded(table):
     return [round(float(x), 3) for x in table.flatten()]
 
 
-@app.route("/calibrate", methods=["POST"])
 def calibrate():
     # do it on an EMPTY bright part of the slide, same as the lock
-    with camera_lock:
-        camera.stop_recording()  # same as the full photo: the encoder can't stay on for the raw mode
-        camera.configure(raw_config)
-        camera.start()
-        raw = white_photo()
-        camera.stop()
-        start_stream()
+    raw = in_mode(raw_config, white_photo)
 
-    # the sensor is a grid of 2x2: blue green / green red. every second pixel = one colour
-    blue = blocks_of(raw[0::2, 0::2])
-    green = (blocks_of(raw[0::2, 1::2]) + blocks_of(raw[1::2, 0::2])) / 2
-    red = blocks_of(raw[1::2, 1::2])
+    # the sensor is a grid of 2x2: blue green / green red. every second pixel = one colour.
+    # at least 1, so a black block can't divide by 0 and put infinity in the tables
+    blue = np.maximum(blocks_of(raw[0::2, 0::2]), 1.0)
+    green = np.maximum((blocks_of(raw[0::2, 1::2]) + blocks_of(raw[1::2, 0::2])) / 2, 1.0)
+    red = np.maximum(blocks_of(raw[1::2, 1::2]), 1.0)
 
     # start from the stock noir file every time, not from an old calibration
     new = Picamera2.load_tuning_file(TUNING_FILE)
@@ -513,81 +533,122 @@ def calibrate():
     shading["calibrations_Cb"] = [{"ct": 5000, "table": rounded(green / blue)}]
     shading["luminance_strength"] = 1.0  # stock only uses 70 % of the brightness fix
     shading["n_iter"] = 0  # dont let the camera change our tables by itself
-    Picamera2.find_tuning_algo(new, "rpi.geq")["offset"] = 65535  # always even out the 2 greens
-    Picamera2.find_tuning_algo(new, "rpi.contrast")["ce_enable"] = 0  # no contrast boost that depends on whats in view
+    fixed_settings(new)
     MIKO_TUNING_FILE.write_text(json.dumps(new, indent=2))
 
     # the old lock was made without the correction, so its wrong now
     LOCK_FILE.unlink(missing_ok=True)
     restart_soon()  # the camera only reads the new tuning file when it opens
-    return jsonify(ok=True, message="Miko restarts to load the colour correction, back in about 5 seconds. "
-                                    "Then lock the light again.")
+    return {"ok": True, "message": "Miko restarts to load the colour correction, back in about 5 seconds. "
+                                   "Then lock the light again."}
 
 
-# ---------- the pi itself ----------
-
-def pi_temperature():
-    try:
-        with open("/sys/class/thermal/thermal_zone0/temp") as f:
-            return int(f.read()) / 1000  # file is in thousandths of a degree
-    except OSError:
-        return None
-
-
-def pi_throttled():
-    # vcgencmd says throttled=0x0 when power and heat are fine, anything else = the pi slowed down
-    try:
-        answer = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=2)
-        return answer.stdout.strip().split("=")[1] != "0x0"
-    except (OSError, IndexError, subprocess.TimeoutExpired):
-        return None
-
-
-@app.route("/update", methods=["POST"])
-def update():
-    # the web app sends its own copy of this file. check it, swap it in, restart with it
-    code = request.get_data(as_text=True).replace("\r\n", "\n")
-    try:
-        compile(code, "stream.py", "exec")  # only reads it, doesnt run it. catches typos, not every bug
-    except SyntaxError as error:
-        return jsonify(ok=False, error=f"line {error.lineno}: {error.msg}"), 400
-
-    # keep the old one: if the new code crashes on start, ssh in and copy stream.py.old back
-    THIS_FILE.with_suffix(".py.old").write_text(THIS_FILE.read_text(encoding="utf-8-sig"), encoding="utf-8")
-    new_file = THIS_FILE.with_suffix(".py.new")
-    new_file.write_text(code, encoding="utf-8")
-    new_file.replace(THIS_FILE)  # replace = all at once, the service never sees half a file
-    restart_soon()
-    return jsonify(ok=True, version=version_of(code),
-                   message="Miko restarts with the new code, back in about 5 seconds.")
-
-
-@app.route("/info")
 def info():
     # ok = camera open and the focus thread got a frame in the last 3 seconds, so it really works
     camera_ok = camera_error is None and time.time() - focus["time"] < 3
     calibrated_at = None
     if MIKO_TUNING_FILE.exists():
         calibrated_at = datetime.fromtimestamp(MIKO_TUNING_FILE.stat().st_mtime).isoformat(timespec="minutes")
-    return jsonify(
-        ok=camera_ok,
-        camera_error=camera_error,
-        version=VERSION,
-        camera=camera.camera_properties.get("Model") if camera else None,
-        stream_size=list(STREAM_SIZE),
-        still_size=list(STILL_SIZE),
-        temperature_c=pi_temperature(),
-        throttled=pi_throttled(),
-        calibrated=TABLE_GAINS is not None,
-        calibrated_at=calibrated_at,
-        time=datetime.now().isoformat(timespec="seconds"),
+    return {
+        "ok": camera_ok,
+        "camera_error": camera_error,
+        "calibrated": TABLE_GAINS is not None,
+        "calibrated_at": calibrated_at,
         **camera_settings(),
-    )
+    }
+
+
+# ---------- the web server ----------
+# python's own http.server, like picamera2's mjpeg_server example: nothing to install
+
+# address -> function that returns json. these answer GET
+GET_JSON = {"/sharpness": lambda: {"score": focus["score"], "passed_peak": focus["passed_peak"], "hint": focus["hint"]},
+            "/info": info}
+# and these answer POST
+POST_JSON = {"/sharpness/reset": reset_sharpness, "/lock": lock, "/unlock": unlock, "/calibrate": calibrate,
+             "/uncalibrate": uncalibrate}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.answer(GET_JSON)
+
+    def do_POST(self):
+        self.answer(POST_JSON)
+
+    def answer(self, json_routes):
+        path = self.path.split("?")[0]  # the Scan page adds ?t=... to the stream, that's not part of the address
+        # everything except /info needs the camera. one check here instead of one in each function
+        if camera_error is not None and path != "/info":
+            return self.send_json({"ok": False, "error": camera_error}, 503)
+        try:
+            if path in json_routes:
+                return self.send_json(json_routes[path]())
+            if self.command == "POST" and path == "/set":
+                # the only address with something in the request: json with the values to set
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                return self.send_json(set_values(json.loads(body)))
+            if self.command == "GET" and path == "/stream":
+                return self.send_stream()
+            if self.command == "GET" and path == "/still.jpg":
+                return self.send_still()
+            self.send_json({"ok": False, "error": f"no address {path}"}, 404)
+        except Exception as error:
+            self.send_json({"ok": False, "error": f"{type(error).__name__}: {error}"}, 500)
+
+    def start(self, status, content_type, headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        # lets the web app (another address/port) fetch from here with javascript
+        self.send_header("Access-Control-Allow-Origin", "*")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+
+    def send_json(self, data, status=200):
+        body = json.dumps(data).encode()
+        self.start(status, "application/json", {"Content-Length": str(len(body))})
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_still(self):
+        sharpness_now = focus["score"]  # read before, the photo itself pauses the focus thread
+        jpeg = take_full_jpeg()
+        # the sharpness rides along as a header, so the back-end gets it in the same request
+        self.start(200, "image/jpeg", {"Content-Length": str(len(jpeg)), "X-Sharpness": str(sharpness_now)})
+        self.end_headers()
+        self.wfile.write(jpeg)
+
+    def send_stream(self):
+        # multipart = the browser swaps in each new jpeg, which looks like video
+        self.start(200, "multipart/x-mixed-replace; boundary=frame", {"Cache-Control": "no-cache"})
+        self.end_headers()
+        # send every frame straight away, don't wait to fill up a packet
+        self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        # keep at most about 2 frames waiting to be sent. on a slow connection the write below then
+        # waits, and the next round takes the newest frame: old frames get skipped instead of shown late
+        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 32768)
+        # chrome only shows a picture when the start of the next one arrives. so the start of the next
+        # picture goes right behind each jpeg, otherwise every frame shows one frame late
+        next_part = b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
+        try:
+            self.wfile.write(next_part)
+            while True:
+                jpeg = newest_jpeg()
+                if jpeg is None:
+                    continue  # camera hasn't made its first frame yet
+                self.wfile.write(jpeg + b"\r\n" + next_part)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser closed the page, nothing wrong
+
+    def log_message(self, format, *args):
+        pass  # the Scan page asks twice a second, printing every request would flood the log
 
 
 if __name__ == "__main__":
     # daemon = stops together with the server
     threading.Thread(target=keep_camera_open, daemon=True).start()
     threading.Thread(target=watch_focus, daemon=True).start()
-    # 0.0.0.0 so other computers can reach it, not only the pi itself
-    app.run(host="0.0.0.0", port=PORT, threaded=True)
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)  # 0.0.0.0 = reachable from other computers
+    server.daemon_threads = True  # an open stream doesn't keep the server alive after it stops
+    print(f"Running on http://0.0.0.0:{PORT}")
+    server.serve_forever()
