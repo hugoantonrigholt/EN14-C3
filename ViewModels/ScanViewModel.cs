@@ -14,6 +14,7 @@ public class ScanViewModel
     public int LensMagnification { get; set; }   // "Zoom 40x"
 
     public string StreamUrl { get; set; } = ""; // address of the live view from the Pi, empty in test mode
+    public string CameraUrl { get; set; } = ""; // the Pi itself, for the live sharpness and the lock/calibrate buttons. empty in test mode
     public double Sharpness { get; set; }        // sharpness of the latest photo
     public List<PhotoThumbViewModel> Photos { get; set; } = new();  // "photos of this sample"
 }

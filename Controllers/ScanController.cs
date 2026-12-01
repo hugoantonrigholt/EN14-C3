@@ -29,7 +29,10 @@ public class ScanController : AppController
 
         // the live view comes straight from the Pi to the browser. In test mode there is none
         if (_config["Camera:Mode"] == "Pi")
-            model.StreamUrl = (_config["Camera:PiBaseUrl"] ?? "").TrimEnd('/') + (_config["Camera:StreamPath"] ?? "/stream");
+        {
+            model.CameraUrl = (_config["Camera:PiBaseUrl"] ?? "").TrimEnd('/');
+            model.StreamUrl = model.CameraUrl + (_config["Camera:StreamPath"] ?? "/stream");
+        }
 
         // for now every photo is taken with the first lens
         var lens = await _db.Lenses.OrderBy(l => l.LensId).FirstOrDefaultAsync();

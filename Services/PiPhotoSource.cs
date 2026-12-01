@@ -10,7 +10,7 @@ public class PiPhotoSource : IPhotoSource
     public PiPhotoSource(HttpClient http, IConfiguration config)
     {
         _http = http;
-        _capturePath = config["Camera:CapturePath"] ?? "/capture";
+        _capturePath = config["Camera:CapturePath"] ?? "/still.jpg";   // the full size photo, see pi-camera/README.md
     }
 
     public async Task<(byte[] Bytes, string Extension)> TakePhotoAsync(CancellationToken ct = default)

@@ -1,7 +1,6 @@
 # build output (dotnet build makes these, never commit them)
 bin/
 obj/
-<<<<<<< HEAD
 
 # IDE settings, personal to each laptop
 .idea/
@@ -15,14 +14,18 @@ obj/
 *.db-shm
 *.db-wal
 
+# photos taken by the app, they belong in each laptop's database, not in git
+wwwroot/photos
+
 # os junk
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# python (pi-camera)
+# python (pi-camera, machine_learning)
 __pycache__/
 *.pyc
-=======
-wwwroot/photos
->>>>>>> Features/FrontEndFiles
+
+# made on the pi for that one microscope (also in pi-camera/.gitignore)
+pi-camera/pi/lock.json
+pi-camera/pi/miko_imx219_noir.json

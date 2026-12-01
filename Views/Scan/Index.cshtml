@@ -54,10 +54,25 @@ else
             <div class="card stack">
                 <h2>Sharpness</h2>
                 <div class="bar">
-                    @* the sharpness of the latest photo, 0 to 100. Later this follows the live view *@
-                    <div class="bar-fill bar-live" style="width: @((int)Math.Min(100, Model.Sharpness))%"></div>
+                    @* with the Pi: follows the live view (script at the bottom). in test mode: the latest photo, 0 to 100 *@
+                    <div id="sharp-fill" class="bar-fill bar-live" style="width: @((int)Math.Min(100, Model.Sharpness))%"></div>
                 </div>
+                @if (!string.IsNullOrEmpty(Model.CameraUrl))
+                {
+                    <p id="sharp-hint">Connecting to Miko...</p>
+                    <button class="button button-secondary" onclick="camera('/sharpness/reset')">New sample</button>
+                }
             </div>
+
+            @if (!string.IsNullOrEmpty(Model.CameraUrl))
+            {
+                <div class="card stack">
+                    <h2>Light</h2>
+                    <p>On an empty, bright part of the slide: lock the light first, then focus.</p>
+                    <button id="lock" class="button button-secondary" onclick="toggleLock()">Lock light</button>
+                    <button class="button button-secondary" onclick="calibrate()">Calibrate colour</button>
+                </div>
+            }
 
             @* posts to ScanController.TakePhoto, then comes back to this page *@
             <form method="post" asp-controller="Scan" asp-action="TakePhoto">
@@ -92,4 +107,53 @@ else
             }
         </div>
     </div>
+
+    @if (!string.IsNullOrEmpty(Model.CameraUrl))
+    {
+        @* the browser talks to the Pi itself, like the live view. the Pi allows that (CORS open in stream.py) *@
+        <script>
+            const cameraUrl = "@Model.CameraUrl";
+            let locked = false;
+
+            function camera(path) {
+                return fetch(cameraUrl + path, { method: "POST" }).then(r => r.json());
+            }
+
+            function showLock() {
+                document.getElementById("lock").textContent = locked ? "Unlock light" : "Lock light";
+            }
+
+            async function toggleLock() {
+                await camera(locked ? "/unlock" : "/lock");
+                locked = !locked;
+                showLock();
+            }
+
+            async function calibrate() {
+                if (!confirm("Only on an empty, bright part of the slide. Takes a few seconds. Go?")) return;
+                const answer = await camera("/calibrate");
+                alert("Done. Now: " + answer.next);
+            }
+
+            async function updateSharpness() {
+                const hint = document.getElementById("sharp-hint");
+                try {
+                    const answer = await fetch(cameraUrl + "/sharpness").then(r => r.json());
+                    const fill = document.getElementById("sharp-fill");
+                    fill.style.width = (answer.score * 100) + "%";
+                    // same colours as the pi's own page: green = sharp, yellow = close, red = blurry
+                    const sharp = answer.score >= 0.95 && answer.passed_peak;
+                    fill.style.background = sharp ? "var(--color-primary)"
+                        : answer.score >= 0.7 ? "var(--color-unsure)" : "var(--color-dead)";
+                    hint.textContent = answer.hint;
+                } catch {
+                    hint.textContent = "No microscope. Is the Pi on and the cable in?";
+                }
+            }
+
+            setInterval(updateSharpness, 300);
+            // someone else may have locked it already, start the button the right way round
+            fetch(cameraUrl + "/info").then(r => r.json()).then(answer => { locked = answer.locked; showLock(); });
+        </script>
+    }
 }
