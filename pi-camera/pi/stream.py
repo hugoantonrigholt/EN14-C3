@@ -12,7 +12,9 @@
 
 import io
 import json
+import socket
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
@@ -21,7 +23,7 @@ from pathlib import Path
 import numpy as np
 from flask import Flask, Response, jsonify
 from picamera2 import Picamera2
-from picamera2.encoders import MJPEGEncoder, Quality
+from picamera2.encoders import JpegEncoder, MJPEGEncoder
 from picamera2.outputs import FileOutput
 
 # full view, binned 2x2. drop to (820, 616) if the stream lags.
@@ -47,6 +49,14 @@ LOCK_FILE = Path(__file__).parent / "lock.json"
 
 # made by /calibrate. the camera only reads a tuning file when it starts, so restart after calibrating
 MIKO_TUNING_FILE = Path(__file__).parent / "miko_imx219_noir.json"
+
+# already running? almost always the miko-camera service, it starts by itself when the pi boots.
+# then the port AND the camera are taken, so starting a second one can only fail. say why and stop
+with socket.socket() as test:
+    if test.connect_ex(("127.0.0.1", PORT)) == 0:  # 0 = something answered on 8000
+        sys.exit(f"the camera server already runs on port {PORT} (the miko-camera service).\n"
+                 "new code copied over? load it with:  sudo systemctl restart miko-camera\n"
+                 "want to run it by hand instead?     sudo systemctl stop miko-camera  then start this again")
 
 if MIKO_TUNING_FILE.exists():
     tuning = json.loads(MIKO_TUNING_FILE.read_text())
@@ -117,8 +127,16 @@ live = LiveFrames()
 
 
 def start_stream():
-    # MJPEGEncoder = the pi 4's own jpeg chip, not the cpu. thats what makes it smooth
-    camera.start_recording(MJPEGEncoder(), FileOutput(live), config=stream_config, quality=Quality.HIGH)
+    camera.configure(stream_config)
+    try:
+        # MJPEGEncoder = the pi 4's own jpeg chip, not the cpu. thats what makes it smooth
+        camera.start_recording(MJPEGEncoder(), FileOutput(live))
+    except Exception as error:
+        # chip not there or busy: same stream made by the cpu, slower but the server still starts
+        print("hardware jpeg failed, using the cpu instead:", error)
+        camera.stop()  # safe also when it never started
+        camera.configure(stream_config)
+        camera.start_recording(JpegEncoder(), FileOutput(live))
     if locked_controls:
         camera.set_controls(locked_controls)  # restarting can drop the settings, put them back
 
