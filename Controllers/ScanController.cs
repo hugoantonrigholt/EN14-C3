@@ -66,7 +66,7 @@ public class ScanController : AppController
         // FileExists: the database can know a photo whose file isn't on this laptop (repo cloned again)
         var photoFolder = Path.Combine(_env.ContentRootPath, "wwwroot", "photos");
         model.Photos = photos
-            .Select(p => new PhotoThumbViewModel(p.PhotoId, "/photos/" + p.PhotoFile, p.Sharpness, p.TakenAt, p.CellCount,
+            .Select(p => new PhotoThumbViewModel(p.PhotoId, ThumbUrl(photoFolder, p.PhotoFile), p.Sharpness, p.TakenAt, p.CellCount,
                 System.IO.File.Exists(Path.Combine(photoFolder, p.PhotoFile))))   // System.IO: in a controller File() means "send a file"
             .ToList();
         model.Sharpness = model.Photos.FirstOrDefault()?.Sharpness ?? 0;
@@ -78,6 +78,15 @@ public class ScanController : AppController
         model.LensMagnification = lens?.Magnification ?? 0;
 
         return View(model);
+    }
+
+    // the picture with the boxes when the ML service made one (PhotoService saves it under that name), else the plain photo
+    private static string ThumbUrl(string photoFolder, string photoFile)
+    {
+        var markedName = "marked_" + Path.GetFileNameWithoutExtension(photoFile) + ".png";
+        return System.IO.File.Exists(Path.Combine(photoFolder, "marked", markedName))
+            ? "/photos/marked/" + markedName
+            : "/photos/" + photoFile;
     }
 
     // the "Take a photo" button: a form that posts sampleId, lensId and testPhoto.

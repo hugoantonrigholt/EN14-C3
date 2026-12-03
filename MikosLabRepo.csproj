@@ -6,12 +6,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Mikos_Lab</AssemblyName>
     <RootNamespace>Mikos_Lab</RootNamespace>
+    <!-- folders and files dotnet watch must ignore. the python parts are not part of the C# app (every .json in
+         machine_learning/.venv would be copied to bin/ and watched). photos and the database change while the app
+         runs: a new photo in wwwroot/photos made dotnet watch kill the app halfway through saving it -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);machine_learning\**;pi-camera\**;wwwroot\photos\**;miko.db*</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="SSH.NET" Version="2024.2.0" />
-    <Watch Remove="wwwroot\photos\**" />
-    <Content Update="wwwroot\photos\**" Watch="false" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>

@@ -1,0 +1,6 @@
+# what the ML service (main.py) needs. install once, see GETTING-STARTED.md "The ML part"
+fastapi
+uvicorn
+python-multipart  # fastapi needs it to read the uploaded photo (File / Form)
+ultralytics       # YOLO, brings torch with it
+pillow

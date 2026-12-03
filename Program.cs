@@ -41,6 +41,8 @@ builder.Services.AddHttpClient<IMlClient, MlClient>(c =>
     c.BaseAddress = new Uri(builder.Configuration["MlService:BaseUrl"]!);
     c.Timeout = TimeSpan.FromSeconds(60);
 });
+// starts that ML service together with the app (see Services/MlServiceStarter.cs)
+builder.Services.AddHostedService<MlServiceStarter>();
 
 // Swagger
 builder.Services.AddEndpointsApiExplorer();
