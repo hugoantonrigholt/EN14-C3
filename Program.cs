@@ -21,12 +21,10 @@ builder.Services.AddControllersWithViews();
 
 // where photos come from: the Pi camera, or the TestPhotos folder when no microscope is connected.
 // both are always there, the Scan page picks per photo (see PhotoService.TakeAsync)
-var piAddress = new Uri(builder.Configuration["Camera:PiBaseUrl"]!);
-builder.Services.AddHttpClient<PiPhotoSource>(c =>
-{
-    c.BaseAddress = piAddress;
-    c.Timeout = TimeSpan.FromSeconds(15);
-});
+// which address Miko answers on (miko.local, or one of its cable addresses), see Services/PiLocator.cs
+builder.Services.AddSingleton<PiLocator>();
+builder.Services.AddHttpClient("pi-probe", c => c.Timeout = TimeSpan.FromSeconds(4));
+builder.Services.AddHttpClient<PiPhotoSource>(c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<TestFolderPhotoSource>();
 
 // the "Set up Miko" button: copies pi-camera/pi to the Pi over ssh and turns the camera server on

@@ -70,7 +70,12 @@ else
                         }
                     </select>
                 </label>
-                <button type="submit" id="take-photo" class="button button-primary" disabled><img class="icon" src="~/images/icons/scan.svg" alt=""> <span id="take-photo-text">Take a photo</span></button>
+                <div class="photo-buttons">
+                    <button type="submit" id="take-photo" class="button button-primary" disabled><img class="icon" src="~/images/icons/scan.svg" alt=""> <span id="take-photo-text">Take a photo</span></button>
+                    @* TEMP: always uses a random picture from TestPhotos, also when Miko is connected,
+                       so the whole flow (save, ML service, cells, Measure) can be checked without a sample *@
+                    <button type="submit" name="demo" value="true" class="button button-secondary" title="Uses a random picture from the TestPhotos folder">Demo photo</button>
+                </div>
                 <p id="lock-warning" hidden>The light isn't locked, so photos of different samples can differ in brightness.</p>
             </form>
 
@@ -81,6 +86,14 @@ else
                 <div class="info-row"><span>Light</span><b id="m-light">-</b></div>
                 <div class="info-row"><span>Colour</span><b id="m-colour">-</b></div>
                 <p id="m-message"></p>
+                @* step by step what happened while looking for Miko: the laptop's adapters, the name, each address.
+                   opens by itself the first time Miko isn't found *@
+                <details id="m-debug">
+                    <summary>Connection log</summary>
+                    <p id="m-address"></p>
+                    <pre id="m-log" class="connection-log">Nothing yet.</pre>
+                    <button type="button" class="button button-secondary" onclick="findMiko(true)">Look again</button>
+                </details>
                 @* both on an empty, bright part of the slide: lock = same light for every sample,
                    calibrate = same colour from the middle to the corners (once per microscope) *@
                 <button id="lock" class="button button-secondary" onclick="toggleLock()" hidden>Lock light</button>
@@ -90,7 +103,7 @@ else
                 <details>
                     <summary>Set up Miko</summary>
                     <form method="post" asp-controller="Scan" asp-action="SetupMiko" class="stack">
-                        <p>For a new SD card, or after changing the camera code. Miko and this laptop on the same hotspot. Takes about 10 seconds.</p>
+                        <p>For a new SD card, or after changing the camera code. Miko and this laptop on the same hotspot (the first time), or on the cable. Takes about 10 seconds.</p>
                         <input type="hidden" name="sampleId" value="@Model.SampleId">
                         <label class="field">Pi username <input name="username" required autocomplete="off"></label>
                         <label class="field">Pi password <input name="password" type="password" required autocomplete="off"></label>
@@ -167,7 +180,7 @@ else
             <button class="button" onclick="board('/calibrate')">Calibrate colour</button>
             <button class="button" onclick="board('/uncalibrate')">Remove calibration</button>
             <button class="button" onclick="board('/sharpness/reset')">New sample</button>
-            <a class="button" href="@Model.CameraUrl/still.jpg" target="_blank">Full photo</a>
+            <a class="button" id="full-photo" href="@Model.CameraUrl/still.jpg" target="_blank">Full photo</a>
         </div>
         <pre id="board-info"></pre>
         <pre id="board-answer">move a slider or press a button</pre>
@@ -176,11 +189,74 @@ else
 
     @* the browser talks to the Pi itself, same as the live view. the Pi allows that (CORS in stream.py) *@
     <script>
-        const pi = "@Model.CameraUrl";
+        // miko.local, or a cable address (10.42.0.1 / 169.254.42.1) when findMiko found Miko there
+        let pi = "@Model.CameraUrl";
         let lastInfo = null;   // the pi's last answer to /info, the test board shows it too
         let connected = false;
         let cameraOk = false;  // ok = the pi got a picture from the camera in the last 3 seconds
         let locked = false;
+
+        // ---------- connection log ----------
+        // the browser's own lines (each change, with the time) plus the last report of /Scan/FindMiko,
+        // which checks from the server: the laptop's adapters, the name, and every address Miko can have
+        const browserLog = [];
+        let lastReport = null;
+        let lastState = "";      // only a change gets a new line, not every second
+        let finding = false;
+        let lastFind = 0;
+        let debugOpened = false;  // opens the log once by itself, after that it's up to the user
+
+        function now() {
+            return new Date().toLocaleTimeString();
+        }
+
+        function logLine(text) {
+            browserLog.push(now() + "  " + text);
+            if (browserLog.length > 25) browserLog.shift();
+            showLog();
+        }
+
+        function showLog() {
+            let text = "";
+            if (lastReport) {
+                text += "Checked from this laptop at " + lastReport.time + ":\n  " + lastReport.lines.join("\n  ") + "\n\n";
+            }
+            text += "Browser (asks " + pi + "/info every second):\n  " + (browserLog.join("\n  ") || "nothing yet");
+            setText("m-log", text);
+            setText("m-address", "Talking to " + pi);
+        }
+
+        // asks the server to look for Miko on every address. at most every 8 seconds unless the button asks
+        async function findMiko(byHand) {
+            if (finding || (!byHand && Date.now() - lastFind < 8000)) return;
+            finding = true;
+            lastFind = Date.now();
+            if (byHand) setText("m-log", "Looking for Miko on miko.local, 10.42.0.1 and 169.254.42.1...");
+            try {
+                const report = await fetch("/Scan/FindMiko", { signal: AbortSignal.timeout(20000) }).then(r => r.json());
+                lastReport = { time: now(), lines: report.lines };
+                if (report.found && report.found !== pi) {
+                    logLine("switched to " + report.found + " (it answered there, " + pi + " didn't)");
+                    pi = report.found;
+                    document.getElementById("full-photo").href = pi + "/still.jpg";
+                    document.getElementById("live-img").removeAttribute("src");
+                }
+                if (!report.found) lastReport.summary = report.summary;
+            } catch (error) {
+                lastReport = { time: now(), lines: ["the web app itself didn't answer: " + error.message] };
+            }
+            finding = false;
+            showLog();
+            checkMiko();
+        }
+
+        // why a fetch to the pi failed, as precise as a browser can tell. a browser hides the difference
+        // between "name not found" and "refused" (both are "Failed to fetch"), FindMiko can tell them apart
+        function whyFailed(error) {
+            if (error.name === "TimeoutError") return "no answer in 4 seconds";
+            if (error instanceof SyntaxError) return "something answered, but not with Miko's json";
+            return "couldn't connect (" + error.message + "): the name wasn't found or nothing listens there";
+        }
 
         function show(id, visible) {
             document.getElementById(id).hidden = !visible;
@@ -202,13 +278,26 @@ else
                 // 4 s: on windows the first lookup of a .local name can take a few seconds
                 info = await fetch(pi + "/info", { signal: AbortSignal.timeout(4000) }).then(r => r.json());
             } catch (error) {
-                // timeout = nothing answered at all. "failed to fetch" = the name wasn't found or the server refused
-                why = error.name === "TimeoutError" ? "no answer in 4 seconds" : "it refused or wasn't found";
+                why = whyFailed(error);
             }
             lastInfo = info;
             connected = info !== null;
             locked = connected && info.locked;
             cameraOk = connected && info.ok;
+
+            // the log gets a line when something changes
+            const state = !connected ? "no answer: " + why : cameraOk ? "connected, camera works" : "connected, camera: " + (info.camera_error || "starting");
+            if (state !== lastState) {
+                logLine(pi + ": " + state);
+                lastState = state;
+            }
+            if (!connected) {
+                findMiko(false);  // look on the other addresses and find out why
+                if (!debugOpened) {
+                    document.getElementById("m-debug").open = true;
+                    debugOpened = true;
+                }
+            }
 
             // live view: start the stream when the camera works, otherwise say why there is none
             const live = document.getElementById("live-img");
@@ -219,7 +308,9 @@ else
                 live.removeAttribute("src");
             }
             if (!connected) {
-                setText("live-message", "No microscope connected (" + pi + ": " + why + "). Photos come from the TestPhotos folder.");
+                // the server's conclusion says what to do; until it's there, what the browser saw
+                const advice = lastReport && lastReport.summary ? lastReport.summary : pi + ": " + why + ". Looking on the cable addresses...";
+                setText("live-message", "No microscope connected. " + advice + " Photos come from the TestPhotos folder. Details: Connection log, under Microscope.");
             } else if (!cameraOk) {
                 setText("live-message", "Miko is on, but its camera isn't working yet: " + (info.camera_error || "starting"));
             }
@@ -359,6 +450,9 @@ else
         // ---------- end of the test board ----------
 
         checkMiko();
+        // once at the start, also when miko.local works: then the page switches to Miko's IP address, because
+        // windows' .local lookups are flaky and a slow one shows up as "no answer in 4 seconds"
+        findMiko(false);
         // the full photo stops the live view for a second or two. say so, then it doesn't look frozen
         function takingPhoto() {
             clearInterval(checkTimer);  // otherwise the next check puts the button text back

@@ -6,13 +6,14 @@ At the end you have the Miko pages open at **http://localhost:5067**, and every 
 
 This guide is for Windows. On a Mac it works the same, apart from the lines marked **Mac**.
 
-## 1. Install three programs (only once)
+## 1. Install four programs (only once)
 
 | Program | What it is for |
 |---|---|
 | GitHub Desktop | gets the project onto your computer and sends your changes back to the team |
 | .NET 10 SDK | runs the project |
 | Visual Studio Code | where you open and change the files |
+| Python 3.12 | runs the model that finds the cells, see 3b (the rest the app installs by itself) |
 
 ### GitHub Desktop
 
@@ -77,21 +78,15 @@ What to do in the pages themselves is in [FRONTEND.md](FRONTEND.md).
 
 **The camera needs no setting.** The Scan page looks for Miko by itself. With Miko connected (the Ethernet cable or the same hotspot) you get the live view, the focus bar and real photos. Without it the page says "No microscope connected" and **Take a test photo** uses a picture from the `TestPhotos` folder, so you can work on the pages anywhere. A new Pi gets set up from the Scan page too (**Set up Miko**), see [pi-camera/SETUP.md](pi-camera/SETUP.md).
 
-## 3b. The ML part (once, only on the laptop that analyses photos)
+## 3b. The ML part (sets itself up)
 
-The model that finds the cells is Ander's Python service in `machine_learning`. You don't start it yourself: `dotnet watch` starts it, as long as it has been set up once on your laptop. Without it everything else still works, the photos just get no cells.
+The model that finds the cells is Ander's Python service in `machine_learning`. You don't set it up or start it yourself: `dotnet watch` does both. The only thing your laptop needs is **Python 3.12** from [python.org/downloads](https://www.python.org/downloads/) (on Windows, tick **Add python.exe to PATH** in the first screen of the installer).
 
-1. Install **Python 3.12** from [python.org/downloads](https://www.python.org/downloads/). On Windows, tick **Add python.exe to PATH** in the first screen of the installer.
-2. Stop `dotnet watch` (Ctrl+C). In the VS Code terminal, in the project folder, type this and press Enter:
+- **The first start** on a laptop makes the folder `machine_learning/.venv` and installs `requirements.txt` in it. That downloads about 1 GB (the model library), so it takes a few minutes; the terminal shows the progress. The pages work meanwhile, photos just get no cells until it's done. The `.venv` folder stays on your laptop, it isn't in git.
+- **After that** it starts in a few seconds. You see a line with `Loaded ... best.pt classes:`. Now photos on Scan show the cells, and Measure shows the result.
+- Stopped halfway, or someone added a package to `requirements.txt`? The next start installs again by itself.
 
-   ```
-   cd machine_learning; python -m venv .venv; .venv\Scripts\python -m pip install -r requirements.txt; cd ..
-   ```
-
-   **Mac:** `cd machine_learning; python3 -m venv .venv; .venv/bin/python -m pip install -r requirements.txt; cd ..`
-
-   This downloads about 1 GB (the model library), so it takes a few minutes. The `.venv` folder it makes stays on your laptop, it isn't in git.
-3. Run `dotnet watch` again. A few seconds after the start you see a line with `Loaded ... best.pt classes:`. Now **Take a (test) photo** on Scan shows the cells, and Measure shows the result.
+**No sample at hand?** Press **Demo photo** on Scan. It takes a random picture from the `TestPhotos` folder (malaria smears from the BBBC041 test set, the file name says how many infected cells the dataset counts), with or without Miko, and runs it through the whole flow.
 
 The ML service runs on **http://127.0.0.1:8000** on your own laptop. The camera is also on port 8000, but on Miko (`miko.local:8000`), so they don't get in each other's way.
 

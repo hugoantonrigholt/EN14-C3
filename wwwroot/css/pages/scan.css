@@ -132,3 +132,19 @@
     max-height: 90px;
     overflow-y: auto;
 }
+
+/* the connection log in the Microscope card: long lines wrap, a long log scrolls */
+.connection-log {
+    white-space: pre-wrap;
+    font-size: 12px;
+    margin: 8px 0;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+/* Take a photo and Demo photo next to each other */
+.photo-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}

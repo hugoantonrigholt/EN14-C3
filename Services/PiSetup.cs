@@ -12,22 +12,27 @@ public class PiSetup
 {
     private static readonly string[] Files = { "stream.py", "openflexure_imx219.json", "miko-camera.service", "setup.sh" };
 
-    private readonly string _host;     // miko.local, taken from Camera:PiBaseUrl
-    private readonly string _folder;   // pi-camera/pi in this project
+    private readonly PiLocator _locator;   // the addresses Miko can have: miko.local and its two cable addresses
+    private readonly string _folder;       // pi-camera/pi in this project
 
-    public PiSetup(IConfiguration config, IWebHostEnvironment env)
+    public PiSetup(PiLocator locator, IWebHostEnvironment env)
     {
-        _host = new Uri(config["Camera:PiBaseUrl"]!).Host;
+        _locator = locator;
         _folder = Path.Combine(env.ContentRootPath, "pi-camera", "pi");
     }
 
     // Ok = Miko is set up. Message = what to show on the Scan page.
     public (bool Ok, string Message) Run(string username, string password)
     {
+        // a new Pi has no camera server yet, so look for its ssh port (22) on every address it can have
+        var (host, tried) = FindSsh();
+        if (host == null)
+            return (false, "Couldn't reach Miko: is it on, and on the same hotspot or cable as this laptop? Tried " + string.Join("; ", tried));
+
         try
         {
             // 1. copy the files to /tmp/miko on the Pi
-            using (var sftp = new SftpClient(_host, username, password))
+            using (var sftp = new SftpClient(host, username, password))
             {
                 sftp.ConnectionInfo.Timeout = TimeSpan.FromSeconds(10);
                 sftp.OperationTimeout = TimeSpan.FromSeconds(30);  // without this a dropped hotspot hangs the page forever
@@ -44,7 +49,7 @@ public class PiSetup
 
             // 2. run setup.sh as root. sudo -S reads the password from echo; the Pi's first user usually
             //    doesn't need it, but this works either way. ' in the password is escaped for bash
-            using var ssh = new SshClient(_host, username, password);
+            using var ssh = new SshClient(host, username, password);
             ssh.ConnectionInfo.Timeout = TimeSpan.FromSeconds(10);
             ssh.Connect();
             var quoted = "'" + password.Replace("'", "'\\''") + "'";
@@ -54,28 +59,57 @@ public class PiSetup
             command.Execute();
 
             var output = (command.Result + command.Error).Trim();
-            return command.ExitStatus == 0
-                ? (true, "Miko is set up: " + output.Replace("\n", ", ") + ". The live picture shows up in a few seconds.")
-                : (false, "Set up stopped on the Pi: " + output);
+            if (command.ExitStatus != 0)
+                return (false, $"Set up stopped on the Pi ({host}): " + output);
+
+            // setup.sh starts every cable problem with WARNING and goes on: the camera works over the hotspot anyway.
+            // shown as an error, so it doesn't drown in a green "set up" message
+            var lines = output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var warnings = lines.Where(l => l.StartsWith("WARNING")).Select(l => l["WARNING".Length..].Trim()).ToList();
+            if (warnings.Count > 0)
+                return (false, $"Miko's camera is set up (via {host}), but the cable isn't: " + string.Join(" ", warnings) +
+                               " The hotspot still works.");
+            return (true, $"Miko is set up (via {host}): " + string.Join(", ", lines) + ". The live picture shows up in a few seconds.");
         }
         catch (SshAuthenticationException)
         {
             return (false, "Wrong username or password for Miko. Use the ones from Raspberry Pi Imager " +
                            "(and SSH with password login turned on there).");
         }
-        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused)
-        {
-            // the Pi answered but nothing listens for ssh
-            return (false, "Miko is on the network but SSH is off. Flash the card again with SSH on (password login) in Raspberry Pi Imager.");
-        }
         catch (Exception ex) when (ex is SocketException or SshConnectionException or SshOperationTimeoutException)
         {
-            return (false, $"Couldn't reach Miko at {_host}: is it on, and on the same hotspot or cable as this laptop? ({ex.Message})");
+            return (false, $"Lost Miko at {host} during set up: did the hotspot or cable drop? ({ex.Message})");
         }
         catch (Exception ex) when (ex is SshException or IOException or ArgumentException)
         {
             // anything else ssh or file related: a message on the page, never an error page
             return (false, "Set up failed: " + ex.Message);
         }
+    }
+
+    // the first address where port 22 opens, and what happened at each one that didn't
+    private (string? Host, List<string> Tried) FindSsh()
+    {
+        var tried = new List<string>();
+        foreach (var host in _locator.Candidates.Select(c => c.Host).Distinct())
+        {
+            try
+            {
+                using var tcp = new TcpClient();
+                if (tcp.ConnectAsync(host, 22).Wait(TimeSpan.FromSeconds(5)))
+                    return (host, tried);
+                tried.Add($"{host}: no answer in 5 s");
+            }
+            catch (AggregateException ex) when (ex.InnerException is SocketException se)
+            {
+                tried.Add(se.SocketErrorCode switch
+                {
+                    SocketError.HostNotFound or SocketError.NoData => $"{host}: name not found",
+                    SocketError.ConnectionRefused => $"{host}: on the network but SSH is off (flash again with SSH on in Raspberry Pi Imager)",
+                    _ => $"{host}: {se.SocketErrorCode}",
+                });
+            }
+        }
+        return (null, tried);
     }
 }

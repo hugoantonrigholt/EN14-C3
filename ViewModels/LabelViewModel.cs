@@ -5,6 +5,10 @@ public class LabelViewModel
     public bool HasPhoto { get; set; }
     public int PhotoId { get; set; }
     public string PhotoUrl { get; set; } = "";
+    public int SampleId { get; set; }
+
+    public List<SampleOptionViewModel> Samples { get; set; } = new();   // the sample picker
+    public List<PhotoOptionViewModel> Photos { get; set; } = new();     // the photos of the chosen sample
 
     public List<CellViewModel> Cells { get; set; } = new();     // the marked cells on the image
     public CellViewModel? SelectedCell { get; set; }            // "Selected cell"
@@ -20,3 +24,7 @@ public record CellViewModel(
 public record LabelOptionViewModel(int LabelId, string Name, string Colour);
 
 public record LabelCountViewModel(string Name, int Count);
+
+public record SampleOptionViewModel(int SampleId, string Name, string DatasetName, int PhotoCount);
+
+public record PhotoOptionViewModel(int PhotoId, DateTime TakenAt, int CellCount);

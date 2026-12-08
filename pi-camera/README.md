@@ -17,7 +17,7 @@ The Set up Miko button itself is `Services/PiSetup.cs` in the web app.
 
 ## The addresses
 
-The laptop has to be on the same hotspot as the Pi, or on the Ethernet cable to it. Either way the Pi's address is `http://miko.local:8000`.
+The laptop has to be on the same hotspot as the Pi, or on the Ethernet cable to it. The name is `http://miko.local:8000`; on the cable the Pi is also `10.42.0.1` and `169.254.42.1`. The web app tries all three (`Services/PiLocator.cs`) and then uses the IP address that answered, because Windows' `.local` lookups are slow and flaky.
 
 | Address | What you get |
 |---|---|
@@ -30,9 +30,10 @@ The laptop has to be on the same hotspot as the Pi, or on the Ethernet cable to 
 | `POST /calibrate` | Takes a raw photo of the empty slide, writes the colour correction next to `stream.py`, forgets the lock and restarts the server to load it (back in about 5 seconds) |
 | `POST /uncalibrate` | Throws that colour correction away again and restarts |
 | `/info` | `ok`, `camera_error`, `calibrated`, `calibrated_at`, `locked`, exposure and gains |
+| `/network` | The cable as the Pi sees it: plugged in, its addresses, whether `miko-cable` is on and hands out addresses, which laptops got one. Works without the camera too. For the connection log on the Scan page |
 | `POST /set` | TEMP, for the test board on the Scan page: sets camera values by hand |
 
-The server starts even when the camera can't open, and tries the camera again every 5 seconds. Until it works, every address except `/info` answers `503` with the reason. So "connection refused" always means the server itself isn't running, never that the camera is broken.
+The server starts even when the camera can't open, and tries the camera again every 5 seconds. Until it works, every address except `/info` and `/network` answers `503` with the reason. So "connection refused" always means the server itself isn't running, never that the camera is broken.
 
 ## The sharpness
 
