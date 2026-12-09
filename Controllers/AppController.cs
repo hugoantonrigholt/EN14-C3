@@ -7,7 +7,6 @@ namespace Mikos_Lab.Controllers;
 // It gives them the id of the signed-in user.
 public abstract class AppController : Controller
 {
-    // TEMP: while the login check is off (Program.cs), nobody signed in = user 1. back to the line below when it's on again
-    // protected int UserId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-    protected int UserId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "1");
+    // always set: every page needs login (Program.cs), and signing in puts the user id in the cookie
+    protected int UserId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 }

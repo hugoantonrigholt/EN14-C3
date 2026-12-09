@@ -32,6 +32,9 @@ public static class DbInitializer
                 new Label { Name = "Infected", Colour = "#E24A4A", UsedInTraining = true },
                 new Label { Name = "Uninfected", Colour = "#40D992", UsedInTraining = true });
         }
+        // the starch granule model sends "granule" (machine_learning/main.py). also added to an existing miko.db
+        if (!db.Labels.Any(l => l.Name == "Granule"))
+            db.Labels.Add(new Label { Name = "Granule", Colour = "#F2C94C", UsedInTraining = true });
         if (!db.BaseModels.Any())
         {
             db.BaseModels.Add(new BaseModel

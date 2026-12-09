@@ -66,7 +66,7 @@ This guide is for Windows. On a Mac it works the same, apart from the lines mark
 
    The first time it downloads what the project needs, that takes a minute.
 4. Wait until you see a line like `Now listening on: http://localhost:5067`.
-5. Open your browser and go to **http://localhost:5067**. You see the Dashboard with the menu on the left.
+5. Open your browser and go to **http://localhost:5067**. You see the sign-in page. Sign in with `user` / `password` (or make your own account with Sign up), then you see the Dashboard with the menu on the left.
 
 Leave the terminal running while you work. Save a `.cshtml` or `.css` file (Ctrl+S, **Mac:** Cmd+S), then press F5 in the browser to see the change. The first save after starting can take up to a minute, after that it's about a second.
 
@@ -83,8 +83,9 @@ What to do in the pages themselves is in [FRONTEND.md](FRONTEND.md).
 The model that finds the cells is Ander's Python service in `machine_learning`. You don't set it up or start it yourself: `dotnet watch` does both. The only thing your laptop needs is **Python 3.12** from [python.org/downloads](https://www.python.org/downloads/) (on Windows, tick **Add python.exe to PATH** in the first screen of the installer).
 
 - **The first start** on a laptop makes the folder `machine_learning/.venv` and installs `requirements.txt` in it. That downloads about 1 GB (the model library), so it takes a few minutes; the terminal shows the progress. The pages work meanwhile, photos just get no cells until it's done. The `.venv` folder stays on your laptop, it isn't in git.
-- **After that** it starts in a few seconds. You see a line with `Loaded ... best.pt classes:`. Now photos on Scan show the cells, and Measure shows the result.
+- **After that** it starts in a few seconds. It is ready when you see `Uvicorn running on http://127.0.0.1:8000`. Now photos on Scan show the cells, and Measure shows the result. Until then Scan still saves photos, but says "Miko could not look at it yet".
 - Stopped halfway, or someone added a package to `requirements.txt`? The next start installs again by itself.
+- Rather start it by hand, in its own terminal? Run `.\machine_learning\start.ps1` in a second terminal **before** `dotnet watch`; the app then uses that one. If Windows says running scripts is disabled, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again.
 
 **No sample at hand?** Press **Demo photo** on Scan. It takes a random picture from the `TestPhotos` folder (malaria smears from the BBBC041 test set, the file name says how many infected cells the dataset counts), with or without Miko, and runs it through the whole flow.
 

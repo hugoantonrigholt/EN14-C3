@@ -98,7 +98,8 @@ public class PhotoService
                 MeasuredAt = DateTime.UtcNow
             };
 
-            var labelIds = await _db.Labels.ToDictionaryAsync(l => l.Name, l => l.LabelId, ct);
+            // ignore upper/lower case: the ML service sends "granule", the label is "Granule"
+            var labelIds = await _db.Labels.ToDictionaryAsync(l => l.Name, l => l.LabelId, StringComparer.OrdinalIgnoreCase, ct);
             foreach (var c in analysis.Cells)
             {
                 if (!labelIds.TryGetValue(c.Label, out var labelId))

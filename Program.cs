@@ -14,10 +14,8 @@ builder.Services.AddDbContext<MikoContext>(options =>
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o => o.LoginPath = "/Account/SignIn");
 
-// MVC pages + API controllers
-// TEMP: login check off. turn it back on = swap these two lines (every action then needs login unless it has [AllowAnonymous])
-// builder.Services.AddControllersWithViews(o => o.Filters.Add(new AuthorizeFilter()));
-builder.Services.AddControllersWithViews();
+// MVC pages + API controllers. every action needs login unless it has [AllowAnonymous] (the Account pages)
+builder.Services.AddControllersWithViews(o => o.Filters.Add(new AuthorizeFilter()));
 
 // where photos come from: the Pi camera, or the TestPhotos folder when no microscope is connected.
 // both are always there, the Scan page picks per photo (see PhotoService.TakeAsync)
