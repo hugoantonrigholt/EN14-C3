@@ -136,3 +136,13 @@
         grid-template-columns: 1fr 1fr;
     }
 }
+/* the sample and photo dropdowns above the photo, next to each other, under each other on a phone */
+.label-pickers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-small) 16px;
+}
+
+.label-pickers .field {
+    flex: 1 1 240px;
+}

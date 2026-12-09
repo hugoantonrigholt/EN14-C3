@@ -15,11 +15,12 @@ public class LabelController : AppController
     }
 
     // /Label                       -> the newest photo of the user
+    // /Label?sampleId=3            -> the newest photo of that sample (the sample picker)
     // /Label?photoId=5             -> that photo
     // /Label?photoId=5&cellId=12   -> that photo, with cell 12 selected
     // /Label?cellId=12             -> the photo that cell is on (used by Train's "Where it went wrong")
     [HttpGet]
-    public async Task<IActionResult> Index(int? photoId, int? cellId)
+    public async Task<IActionResult> Index(int? sampleId, int? photoId, int? cellId)
     {
         var userId = UserId;
         var model = new LabelViewModel();
@@ -35,15 +36,34 @@ public class LabelController : AppController
                 .FirstOrDefaultAsync();
         }
 
+        // the sample picker: every sample of the user that has at least one photo, newest first
+        model.Samples = await _db.Samples
+            .Where(s => s.Dataset.UserId == userId && s.Photos.Any())
+            .OrderByDescending(s => s.Photos.Max(p => p.TakenAt))
+            .Select(s => new SampleOptionViewModel(s.SampleId, s.Name, s.Dataset.Name, s.Photos.Count))
+            .ToListAsync();
+
         var photos = _db.Photos.Where(p => p.Sample.Dataset.UserId == userId);
-        var photo = photoId != null
-            ? await photos.FirstOrDefaultAsync(p => p.PhotoId == photoId)
-            : await photos.OrderByDescending(p => p.TakenAt).FirstOrDefaultAsync();
+        Models.Photo? photo;
+        if (photoId != null)
+            photo = await photos.FirstOrDefaultAsync(p => p.PhotoId == photoId);
+        else if (sampleId != null)
+            photo = await photos.Where(p => p.SampleId == sampleId).OrderByDescending(p => p.TakenAt).FirstOrDefaultAsync();
+        else
+            photo = await photos.OrderByDescending(p => p.TakenAt).FirstOrDefaultAsync();
         if (photo == null) return View(model);   // HasPhoto stays false
 
         model.HasPhoto = true;
         model.PhotoId = photo.PhotoId;
         model.PhotoUrl = "/photos/" + photo.PhotoFile;
+        model.SampleId = photo.SampleId;
+
+        // the photo picker: the photos of this sample, newest first
+        model.Photos = await _db.Photos
+            .Where(p => p.SampleId == photo.SampleId)
+            .OrderByDescending(p => p.TakenAt)
+            .Select(p => new PhotoOptionViewModel(p.PhotoId, p.TakenAt, p.Cells.Count))
+            .ToListAsync();
 
         model.Cells = await _db.Cells
             .Where(c => c.PhotoId == photo.PhotoId)

@@ -45,7 +45,9 @@ What the button does: it logs into the Pi over the network, copies `stream.py`, 
 Plug in Miko's power, wait a minute, open the Scan page. Two ways to connect, both without any setting on the laptop:
 
 - **The same hotspot** as the laptop, or
-- **the Ethernet cable** from the laptop to the Pi. The Pi gives the laptop an address on the cable; the laptop keeps its internet on Wi-Fi.
+- **the Ethernet cable** from the laptop to the Pi. The Pi gives the laptop an address on the cable; the laptop keeps its internet on Wi-Fi. On the cable Miko is `10.42.0.1`, with `169.254.42.1` as a backup for a laptop that didn't get an address. The Scan page tries both by itself.
+
+**Not connecting?** Open **Connection log** under Microscope on the Scan page. It lists the laptop's network adapters and their addresses, what `miko.local` points to, and what happened at each address Miko can have (name not found, no answer, refused, or working), with the most likely fix on the last line. When Miko answers over the hotspot, the log also shows how Miko sees its cable: plugged in or not, whether it hands out addresses, and which laptops got one.
 
 **New camera code?** Change `pi-camera/pi/stream.py` in the project and press **Set up Miko** again, over the hotspot or the cable.
 
@@ -61,7 +63,10 @@ Pull the power only when the green light on the Pi isn't blinking. **Never while
 | "Couldn't reach Miko at miko.local" (after Set up Miko) | The Pi isn't on the network yet | Wait until the Pi shows on the phone's hotspot screen. Never shows up: the Wi-Fi name or password on the card is wrong (often the apostrophe), flash again |
 | "Wrong username or password for Miko" | Not the ones typed in Imager | Type them again. Forgotten: flash again with new ones |
 | "Set up stopped on the Pi: …" | `setup.sh` failed, the text after it says where | Send that text to Hugo |
-| "…cable not set up: dnsmasq is missing" | This Pi can't hand out addresses on the cable | Use the hotspot, or once with internet: put the Pi on the hotspot and ask Hugo |
+| "Miko's camera is set up, but the cable isn't: …" | `setup.sh` couldn't get the cable working; the text says which step | The hotspot works. "couldn't install": the Pi had no internet, press Set up Miko again over the hotspot. Anything else: send the text to Hugo |
+| Log: "Cable: plugged in, but Miko didn't hand out an address" | The cable went in before the Pi had started, Windows gave up asking | Unplug the cable from the laptop and plug it back in once Miko has been on for a minute |
+| Log: "Miko's cable: … profile miko-cable MISSING" or "older and can't tell" | This Pi was set up before the cable fix | Press Set up Miko once over the hotspot |
+| Log: "miko.local: looking up the name took over 6 seconds" | Windows' `.local` lookups are slow and flaky | Nothing: once Miko is found, the page uses its IP address instead of the name |
 | Camera: "RuntimeError…" or "no picture for 10 seconds" | The camera doesn't open, almost always the ribbon | Power off, reseat both ends of the ribbon. The server tries again every 5 seconds by itself |
 | Picture is pink or purple | It is the **NoIR** camera, which has no infrared filter | Normal. Under Miko's own LED it looks right |
 | Stream lags | Big frames over Wi-Fi | Use the cable, or set `STREAM_SIZE = (820, 616)` in `stream.py` and press Set up Miko |

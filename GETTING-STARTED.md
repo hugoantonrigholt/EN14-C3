@@ -6,13 +6,14 @@ At the end you have the Miko pages open at **http://localhost:5067**, and every 
 
 This guide is for Windows. On a Mac it works the same, apart from the lines marked **Mac**.
 
-## 1. Install three programs (only once)
+## 1. Install four programs (only once)
 
 | Program | What it is for |
 |---|---|
 | GitHub Desktop | gets the project onto your computer and sends your changes back to the team |
 | .NET 10 SDK | runs the project |
 | Visual Studio Code | where you open and change the files |
+| Python 3.12 | runs the model that finds the cells, see 3b (the rest the app installs by itself) |
 
 ### GitHub Desktop
 
@@ -77,6 +78,18 @@ What to do in the pages themselves is in [FRONTEND.md](FRONTEND.md).
 
 **The camera needs no setting.** The Scan page looks for Miko by itself. With Miko connected (the Ethernet cable or the same hotspot) you get the live view, the focus bar and real photos. Without it the page says "No microscope connected" and **Take a test photo** uses a picture from the `TestPhotos` folder, so you can work on the pages anywhere. A new Pi gets set up from the Scan page too (**Set up Miko**), see [pi-camera/SETUP.md](pi-camera/SETUP.md).
 
+## 3b. The ML part (sets itself up)
+
+The model that finds the cells is Ander's Python service in `machine_learning`. You don't set it up or start it yourself: `dotnet watch` does both. The only thing your laptop needs is **Python 3.12** from [python.org/downloads](https://www.python.org/downloads/) (on Windows, tick **Add python.exe to PATH** in the first screen of the installer).
+
+- **The first start** on a laptop makes the folder `machine_learning/.venv` and installs `requirements.txt` in it. That downloads about 1 GB (the model library), so it takes a few minutes; the terminal shows the progress. The pages work meanwhile, photos just get no cells until it's done. The `.venv` folder stays on your laptop, it isn't in git.
+- **After that** it starts in a few seconds. You see a line with `Loaded ... best.pt classes:`. Now photos on Scan show the cells, and Measure shows the result.
+- Stopped halfway, or someone added a package to `requirements.txt`? The next start installs again by itself.
+
+**No sample at hand?** Press **Demo photo** on Scan. It takes a random picture from the `TestPhotos` folder (malaria smears from the BBBC041 test set, the file name says how many infected cells the dataset counts), with or without Miko, and runs it through the whole flow.
+
+The ML service runs on **http://127.0.0.1:8000** on your own laptop. The camera is also on port 8000, but on Miko (`miko.local:8000`), so they don't get in each other's way.
+
 ## 4. Every time you work on it
 
 1. **Before you start:** in GitHub Desktop, click **Fetch origin**, then **Pull origin** if it shows up. Now you have what the others sent.
@@ -101,6 +114,9 @@ Each laptop has its own `miko.db`; it isn't in git. To start empty, stop `dotnet
 | Address already in use, or Failed to bind to address | `dotnet watch` is already running in another terminal. Stop that one with Ctrl+C, or close VS Code and start again. |
 | This site can't be reached | `dotnet watch` isn't running, or it hasn't finished starting. Look at the terminal. |
 | "This localhost page can't be found" (404) | You are on a branch without the pages. In GitHub Desktop, **Current branch**, pick Features/FrontEndFiles. |
+| `ML service not set up on this laptop` in the terminal | Do step 3b once, or ignore it if this laptop doesn't need to analyse photos. |
+| "Miko could not look at it yet" right after starting | The model is still loading. Wait 10 seconds and take the photo again. |
+| `[Errno 10048]` or "address already in use" from the ML part | An ML service from earlier is still running. The app then uses that one, so you can ignore it. |
 | You saved, but the page didn't change | Is `dotnet watch` still running? Press F5, or Ctrl+F5 after a CSS change. Right after starting, the first change can take up to a minute. |
 
 Still stuck? Copy the red text from the terminal and send it to Hugo or Marcos.

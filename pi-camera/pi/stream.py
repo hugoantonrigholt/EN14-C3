@@ -16,6 +16,7 @@ import io
 import json
 import os
 import socket
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -558,12 +559,40 @@ def info():
     }
 
 
+def run_text(*command):
+    # the output of a command, or why it failed. only for /network, so a missing tool never crashes anything
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=3).stdout.strip()
+    except Exception as error:
+        return f"{type(error).__name__}: {error}"
+
+
+def network():
+    # the cable as the pi sees it, for the connection log on the Scan page (setup.sh sets the cable up)
+    try:
+        carrier = Path("/sys/class/net/eth0/carrier").read_text().strip() == "1"
+    except OSError:
+        carrier = False  # reading carrier fails while eth0 is switched off
+    active = run_text("nmcli", "-t", "-f", "NAME,DEVICE", "connection", "show", "--active")
+    profiles = run_text("nmcli", "-t", "-f", "NAME", "connection", "show")
+    return {
+        "cable_plugged_in": carrier,
+        "eth0_addresses": run_text("ip", "-4", "-o", "addr", "show", "eth0").split("\n"),
+        "wlan0_addresses": run_text("ip", "-4", "-o", "addr", "show", "wlan0").split("\n"),
+        "miko_cable_profile": "miko-cable" in profiles.split("\n"),
+        "miko_cable_active": "miko-cable:eth0" in active.split("\n"),
+        "hands_out_addresses": "10.42.0.1" in run_text("pgrep", "-af", "dnsmasq"),
+        # who is on the cable now: the laptops that got an address from the pi
+        "leases": run_text("sh", "-c", "cat /var/lib/NetworkManager/dnsmasq-eth0.leases 2>/dev/null").split("\n"),
+    }
+
+
 # ---------- the web server ----------
 # python's own http.server, like picamera2's mjpeg_server example: nothing to install
 
 # address -> function that returns json. these answer GET
 GET_JSON = {"/sharpness": lambda: {"score": focus["score"], "passed_peak": focus["passed_peak"], "hint": focus["hint"]},
-            "/info": info}
+            "/info": info, "/network": network}
 # and these answer POST
 POST_JSON = {"/sharpness/reset": reset_sharpness, "/lock": lock, "/unlock": unlock, "/calibrate": calibrate,
              "/uncalibrate": uncalibrate}
@@ -578,8 +607,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def answer(self, json_routes):
         path = self.path.split("?")[0]  # the Scan page adds ?t=... to the stream, that's not part of the address
-        # everything except /info needs the camera. one check here instead of one in each function
-        if camera_error is not None and path != "/info":
+        # everything except /info and /network needs the camera. one check here instead of one in each function
+        if camera_error is not None and path not in ("/info", "/network"):
             return self.send_json({"ok": False, "error": camera_error}, 503)
         try:
             if path in json_routes:

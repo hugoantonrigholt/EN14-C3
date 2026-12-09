@@ -25,6 +25,33 @@
 }
 else
 {
+    @* sample and photo pickers. Both are GET forms that reload this page as soon as a choice changes *@
+    <div class="card label-pickers">
+        <form method="get" asp-action="Index" class="field">
+            Sample
+            <select name="sampleId" onchange="this.form.submit()">
+                @foreach (var s in Model.Samples)
+                {
+                    <option value="@s.SampleId" selected="@(s.SampleId == Model.SampleId)">@s.Name — @s.DatasetName (@s.PhotoCount @(s.PhotoCount == 1 ? "photo" : "photos"))</option>
+                }
+            </select>
+            <noscript><button type="submit" class="button button-small">Show</button></noscript>
+        </form>
+        @if (Model.Photos.Count > 1)
+        {
+            <form method="get" asp-action="Index" class="field">
+                Photo
+                <select name="photoId" onchange="this.form.submit()">
+                    @foreach (var p in Model.Photos)
+                    {
+                        <option value="@p.PhotoId" selected="@(p.PhotoId == Model.PhotoId)">@p.TakenAt.ToLocalTime().ToString("dd-MM-yyyy HH:mm") (@p.CellCount cells)</option>
+                    }
+                </select>
+                <noscript><button type="submit" class="button button-small">Show</button></noscript>
+            </form>
+        }
+    </div>
+
     <div class="row">
         <div class="card fill">
             @* the photo with a ring around every cell Miko found. A click on a ring selects that cell *@

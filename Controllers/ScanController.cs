@@ -11,15 +11,15 @@ public class ScanController : AppController
     private readonly MikoContext _db;
     private readonly PhotoService _photos;
     private readonly PiSetup _piSetup;
-    private readonly IConfiguration _config;
+    private readonly PiLocator _locator;
     private readonly IWebHostEnvironment _env;
 
-    public ScanController(MikoContext db, PhotoService photos, PiSetup piSetup, IConfiguration config, IWebHostEnvironment env)
+    public ScanController(MikoContext db, PhotoService photos, PiSetup piSetup, PiLocator locator, IWebHostEnvironment env)
     {
         _db = db;
         _photos = photos;
         _piSetup = piSetup;
-        _config = config;
+        _locator = locator;
         _env = env;
     }
 
@@ -32,8 +32,9 @@ public class ScanController : AppController
         var model = new ScanViewModel();
 
         // the browser talks to the Pi itself (live view, sharpness, lock). The page finds out
-        // by itself if Miko is connected, so there is no setting to change per laptop
-        model.CameraUrl = (_config["Camera:PiBaseUrl"] ?? "").TrimEnd('/');
+        // by itself if Miko is connected, so there is no setting to change per laptop.
+        // miko.local, or the cable address Miko answered on last (see FindMiko)
+        model.CameraUrl = _locator.Current.ToString().TrimEnd('/');
 
         model.Lenses = await _db.Lenses
             .OrderBy(l => l.Magnification)
@@ -66,7 +67,7 @@ public class ScanController : AppController
         // FileExists: the database can know a photo whose file isn't on this laptop (repo cloned again)
         var photoFolder = Path.Combine(_env.ContentRootPath, "wwwroot", "photos");
         model.Photos = photos
-            .Select(p => new PhotoThumbViewModel(p.PhotoId, "/photos/" + p.PhotoFile, p.Sharpness, p.TakenAt, p.CellCount,
+            .Select(p => new PhotoThumbViewModel(p.PhotoId, ThumbUrl(photoFolder, p.PhotoFile), p.Sharpness, p.TakenAt, p.CellCount,
                 System.IO.File.Exists(Path.Combine(photoFolder, p.PhotoFile))))   // System.IO: in a controller File() means "send a file"
             .ToList();
         model.Sharpness = model.Photos.FirstOrDefault()?.Sharpness ?? 0;
@@ -80,11 +81,22 @@ public class ScanController : AppController
         return View(model);
     }
 
-    // the "Take a photo" button: a form that posts sampleId, lensId and testPhoto.
-    // testPhoto is true when the page found no microscope, then the picture comes from TestPhotos
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> TakePhoto(int sampleId, int lensId, bool testPhoto, CancellationToken ct)
+    // the picture with the boxes when the ML service made one (PhotoService saves it under that name), else the plain photo
+    private static string ThumbUrl(string photoFolder, string photoFile)
     {
+        var markedName = "marked_" + Path.GetFileNameWithoutExtension(photoFile) + ".png";
+        return System.IO.File.Exists(Path.Combine(photoFolder, "marked", markedName))
+            ? "/photos/marked/" + markedName
+            : "/photos/" + photoFile;
+    }
+
+    // the "Take a photo" button: a form that posts sampleId, lensId and testPhoto.
+    // testPhoto is true when the page found no microscope, then the picture comes from TestPhotos.
+    // demo is true when the "Demo photo" button was pressed: always a TestPhotos picture, Miko or not
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> TakePhoto(int sampleId, int lensId, bool testPhoto, bool demo, CancellationToken ct)
+    {
+        testPhoto = testPhoto || demo;
         var result = await _photos.TakeAsync(UserId, sampleId, lensId, testPhoto, ct);
 
         if (result.Status != TakePhotoStatus.Ok)
@@ -95,6 +107,14 @@ public class ScanController : AppController
             TempData["Info"] = "Test photo saved, from the TestPhotos folder.";
 
         return RedirectToAction(nameof(Index), new { sampleId });   // stay on Scan
+    }
+
+    // the Scan page asks this when Miko doesn't answer: tries miko.local and both cable addresses from here,
+    // and sends back where Miko is (or null) plus the connection log, step by step (see Services/PiLocator.cs)
+    [HttpGet]
+    public async Task<IActionResult> FindMiko(CancellationToken ct)
+    {
+        return Json(await _locator.FindAsync(ct));
     }
 
     // the "Set up Miko" button: copies the camera code to the Pi and turns it on (see Services/PiSetup.cs).

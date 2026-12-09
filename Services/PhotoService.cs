@@ -38,9 +38,10 @@ public class PhotoService
         int userId, int sampleId, int lensId, bool testPhoto = false, CancellationToken ct = default)
     {
         // the sample must belong to the signed-in user, and the lens must exist
-        var sampleOk = await _db.Samples
-            .AnyAsync(s => s.SampleId == sampleId && s.Dataset.UserId == userId, ct);
-        if (!sampleOk) return new TakePhotoResult(TakePhotoStatus.SampleNotFound);
+        var sample = await _db.Samples
+            .Include(s => s.Dataset).ThenInclude(d => d.BaseModel)
+            .FirstOrDefaultAsync(s => s.SampleId == sampleId && s.Dataset.UserId == userId, ct);
+        if (sample == null) return new TakePhotoResult(TakePhotoStatus.SampleNotFound);
 
         var lens = await _db.Lenses.FirstOrDefaultAsync(l => l.LensId == lensId, ct);
         if (lens == null) return new TakePhotoResult(TakePhotoStatus.LensNotFound);
@@ -86,9 +87,17 @@ public class PhotoService
             _logger.LogWarning(ex, "ML service call failed for photo {File}", fileName);
         }
 
-        // 4. turn the answer into Cell rows (found by the model, not by the student)
+        // 4. turn the answer into Cell rows (found by the model, not by the student),
+        // plus one Measurement with a Prediction per cell: that is what Measure and Home show
         if (analysis != null)
         {
+            var measurement = new Measurement
+            {
+                SampleId = sampleId,
+                ModelVersion = await GetBaseVersionAsync(sample.Dataset, ct),
+                MeasuredAt = DateTime.UtcNow
+            };
+
             var labelIds = await _db.Labels.ToDictionaryAsync(l => l.Name, l => l.LabelId, ct);
             foreach (var c in analysis.Cells)
             {
@@ -97,15 +106,20 @@ public class PhotoService
                     _logger.LogWarning("ML service sent an unknown label '{Label}', cell skipped", c.Label);
                     continue;
                 }
-                row.Cells.Add(new Cell
+                var cell = new Cell
                 {
                     X = c.X,
                     Y = c.Y,
                     Radius = c.Radius,
                     FoundBy = FoundBy.Model,
                     LabelId = labelId // LabelledAt stays empty: no student has checked it yet
-                });
+                };
+                row.Cells.Add(cell);
+                // linked by object, not by id: the ids only exist after the save below
+                measurement.Predictions.Add(new Prediction { Cell = cell, LabelId = labelId, Confidence = c.Confidence });
             }
+
+            _db.Measurements.Add(measurement);
         }
 
         // 4b. save the picture with the boxes (made by the ML service) in wwwroot/photos/marked.
@@ -128,7 +142,7 @@ public class PhotoService
             }
         }
 
-        // 5. one save: the photo and all its cells together
+        // 5. one save: the photo, its cells and the measurement together
         _db.Photos.Add(row);
         await _db.SaveChangesAsync(ct);
 
@@ -140,5 +154,25 @@ public class PhotoService
             Counts: analysis?.Counts,
             MarkedPhotoUrl: markedUrl);
         return new TakePhotoResult(TakePhotoStatus.Ok, dto);
+    }
+
+    // a Measurement needs a ModelVersion, and a version belongs to a dataset.
+    // before any training, a dataset uses its base model as it is: that is version 0
+    private async Task<ModelVersion> GetBaseVersionAsync(Dataset dataset, CancellationToken ct)
+    {
+        var version = await _db.ModelVersions
+            .FirstOrDefaultAsync(v => v.DatasetId == dataset.DatasetId && v.VersionNo == 0, ct);
+        if (version != null) return version;
+
+        version = new ModelVersion
+        {
+            DatasetId = dataset.DatasetId,
+            VersionNo = 0,
+            ModelFile = dataset.BaseModel.ModelFile,
+            LabelsUsed = 0,
+            TrainedAt = DateTime.UtcNow
+        };
+        _db.ModelVersions.Add(version); // saved with the photo, in step 5
+        return version;
     }
 }
