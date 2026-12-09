@@ -89,7 +89,8 @@ public class PhotoService
         // 4. turn the answer into Cell rows (found by the model, not by the student)
         if (analysis != null)
         {
-            var labelIds = await _db.Labels.ToDictionaryAsync(l => l.Name, l => l.LabelId, ct);
+            // ignore upper/lower case: the ML service sends "granule", the label is "Granule"
+            var labelIds = await _db.Labels.ToDictionaryAsync(l => l.Name, l => l.LabelId, StringComparer.OrdinalIgnoreCase, ct);
             foreach (var c in analysis.Cells)
             {
                 if (!labelIds.TryGetValue(c.Label, out var labelId))

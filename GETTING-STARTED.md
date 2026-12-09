@@ -65,7 +65,22 @@ This guide is for Windows. On a Mac it works the same, apart from the lines mark
 
    The first time it downloads what the project needs, that takes a minute.
 4. Wait until you see a line like `Now listening on: http://localhost:5067`.
-5. Open your browser and go to **http://localhost:5067**. You see the Dashboard with the menu on the left.
+5. Open your browser and go to **http://localhost:5067**. You see the sign-in page. Sign in with `user` / `password` (or make your own account with Sign up), then you see the Dashboard with the menu on the left.
+
+### The ML service (finds the cells on a photo)
+
+Without it, Scan still saves photos, but says "Miko could not look at it yet" and no cells show up on Label. It needs Python 3.12 from [python.org](https://www.python.org/downloads/) (newer Pythons may not work with the model's packages yet).
+
+1. In VS Code, open a **second** terminal (the **+** next to the terminal you already have), so `dotnet watch` keeps running.
+2. Type this and press Enter:
+
+   ```
+   .\machine_learning\start.ps1
+   ```
+
+   The first time it installs what it needs, which takes a few minutes. It is ready when you see `Uvicorn running on http://127.0.0.1:8000`.
+   If Windows says running scripts is disabled, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again.
+3. Leave it running next to `dotnet watch`. Now **Take a test photo** on Scan sends a picture from `TestPhotos` to the model, and the cells it finds show up on Label.
 
 Leave the terminal running while you work. Save a `.cshtml` or `.css` file (Ctrl+S, **Mac:** Cmd+S), then press F5 in the browser to see the change. The first save after starting can take up to a minute, after that it's about a second.
 

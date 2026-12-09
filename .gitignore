@@ -25,6 +25,7 @@ desktop.ini
 # python (pi-camera, machine_learning)
 __pycache__/
 *.pyc
+.venv/
 
 # made on the pi for that one microscope (also in pi-camera/.gitignore)
 pi-camera/pi/lock.json
