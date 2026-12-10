@@ -51,7 +51,6 @@ This guide is for Windows. On a Mac it works the same, apart from the lines mark
 
 3. At **Local path**, pick a folder you can find back, like `Documents\GitHub\EN14-C3`. Don't pick a OneDrive or iCloud folder: they lock files while they sync, and then the project won't start.
 4. Click **Clone** and wait until it's done.
-5. Pick the branch you work on: click **Current branch** at the top and choose it. For the pages that is **Features/FrontEndFiles** (until it is merged into main).
 
 ## 3. Run it in the browser
 
@@ -114,7 +113,6 @@ Each laptop has its own `miko.db`; it isn't in git. To start empty, stop `dotnet
 | Couldn't find a project to run | The terminal is in the wrong folder. In VS Code, **File**, **Open Folder**, pick the `EN14-C3` folder (the one with `Program.cs` in it) and open a new terminal. |
 | Address already in use, or Failed to bind to address | `dotnet watch` is already running in another terminal. Stop that one with Ctrl+C, or close VS Code and start again. |
 | This site can't be reached | `dotnet watch` isn't running, or it hasn't finished starting. Look at the terminal. |
-| "This localhost page can't be found" (404) | You are on a branch without the pages. In GitHub Desktop, **Current branch**, pick Features/FrontEndFiles. |
 | `ML service not set up on this laptop` in the terminal | Do step 3b once, or ignore it if this laptop doesn't need to analyse photos. |
 | "Miko could not look at it yet" right after starting | The model is still loading. Wait 10 seconds and take the photo again. |
 | `[Errno 10048]` or "address already in use" from the ML part | An ML service from earlier is still running. The app then uses that one, so you can ignore it. |
