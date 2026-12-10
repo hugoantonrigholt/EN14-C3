@@ -30,3 +30,7 @@ __pycache__/
 # made on the pi for that one microscope (also in pi-camera/.gitignore)
 pi-camera/pi/lock.json
 pi-camera/pi/miko_imx219_noir.json
+
+# training output from train.py
+machine_learning/runs/
+machine_learning/**/labels.cache
